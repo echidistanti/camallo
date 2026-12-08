@@ -2,7 +2,8 @@ name: Release
 
 # Publishing a release builds everything on GitHub: camallo.exe for Windows (MSVC) from the tag, the portable
 # camallo-<version>-windows-x64.7z attached to the release, and then the setup (see installer.yml). On Linux it
-# builds camallo-<version>-linux-x86_64.AppImage and attaches that too.
+# builds camallo-<version>-linux-x86_64.AppImage and attaches that too, with the .zsync file that lets
+# AppImage updaters (Gear Lever, AppImageUpdate) find and fetch the next release.
 on:
   release:
     types: [published]
@@ -62,11 +63,15 @@ jobs:
       - name: Build camallo and camallo-browser
         run: cargo build --release --locked
 
-      - name: Pack the AppImage and attach it to the release
+      # The AppImage carries its update information; zsyncmake writes the file that goes with it (see the script).
+      - name: Install zsync
+        run: sudo apt-get install -y zsync
+
+      - name: Pack the AppImage and attach it, with its .zsync, to the release
         run: |
           version="${TAG#v}"
           packaging/linux/build-appimage.sh "$version" target/release dist
-          gh release upload "$TAG" "dist/camallo-$version-linux-x86_64.AppImage" --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload "$TAG" "dist/camallo-$version-linux-x86_64.AppImage" "dist/camallo-$version-linux-x86_64.AppImage.zsync" --repo "$GITHUB_REPOSITORY" --clobber
 
   installer:
     needs: build

@@ -61,7 +61,7 @@ Download `camallo-<version>-windows-x64.7z` from the same page, extract it (Wind
 
 ## Linux (testing)
 
-Download `camallo-<version>-linux-x86_64.AppImage` from the [latest release](https://github.com/echidistanti/camallo/releases/latest), make it executable (`chmod +x`) and run it.
+Download `camallo-<version>-linux-x86_64.AppImage` from the [latest release](https://github.com/echidistanti/camallo/releases/latest), make it executable (`chmod +x`) and run it. The AppImage carries its update information (GitHub releases, `gh-releases-zsync`), so Gear Lever, AppImageUpdate and similar tools tell you when a newer release is out and download only what changed; the `.zsync` file beside it on the release is what they read.
 
 - **64-bit x86 only**, on a distribution with a glibc at least as new as Ubuntu 22.04's (2.35).
 - **WebKitGTK** powers the built-in browser, taken from the system: the package that provides `libwebkit2gtk-4.1` is `webkit2gtk4.1` on Fedora, `libwebkit2gtk-4.1-0` on Ubuntu and Debian and `webkit2gtk-4.1` on Arch. Without it Camallo starts and works, and the browser button says what to install.
@@ -204,7 +204,7 @@ Each line of the file is one JSON message such as the injected script would send
 
 ## Releases and the installer
 
-Publishing a release on GitHub is all it takes. The workflow in [`.github/workflows/release.yml`](.github/workflows/release.yml) builds `camallo.exe` from the tag, attaches the portable `camallo-<version>-windows-x64.7z`, builds `camallo-<version>-linux-x86_64.AppImage` on Ubuntu 22.04 and attaches that too, and then calls [`.github/workflows/installer.yml`](.github/workflows/installer.yml), which builds the Windows installer with [Inno Setup](https://jrsoftware.org/isinfo.php) from [`installer/camallo.iss`](installer/camallo.iss) and uploads `camallo-<version>-windows-x64-setup.exe` to the same release. Every push to `main` also runs the tests on both systems and builds the exe and the AppImage ([`ci.yml`](.github/workflows/ci.yml)), kept for a week as artifacts.
+Publishing a release on GitHub is all it takes. The workflow in [`.github/workflows/release.yml`](.github/workflows/release.yml) builds `camallo.exe` from the tag, attaches the portable `camallo-<version>-windows-x64.7z`, builds `camallo-<version>-linux-x86_64.AppImage` on Ubuntu 22.04 and attaches that, with its `.zsync` file, too, and then calls [`.github/workflows/installer.yml`](.github/workflows/installer.yml), which builds the Windows installer with [Inno Setup](https://jrsoftware.org/isinfo.php) from [`installer/camallo.iss`](installer/camallo.iss) and uploads `camallo-<version>-windows-x64-setup.exe` to the same release. Every push to `main` also runs the tests on both systems and builds the exe and the AppImage ([`ci.yml`](.github/workflows/ci.yml)), kept for a week as artifacts.
 
 To build the installer by hand, put `camallo.exe` in a folder, then run:
 
