@@ -1,4 +1,4 @@
-// Injected in every frame of the built-in browser. Reports media candidates as JSON via window.ipc.
+// Injected in every frame of the built-in browser. Reports media candidates as JSON via window.ipc (or WebKitGTK's handler).
 (() => {
   const seen = new Set();
   const EXT = /\.(m3u8|mpd|mp4|webm|m4v|mov|mkv|flv)(\?|#|$)|\.ism\/manifest/i;
@@ -6,8 +6,11 @@
   const CT = /^(video\/(?!mp2t|iso\.segment)|audio\/(x-)?mpegurl|application\/(vnd\.apple\.mpegurl|x-mpegurl|dash\+xml|vnd\.ms-sstr\+xml))/i;
   const EMB = /(youtube(-nocookie)?\.com\/embed|player\.vimeo\.com\/video|dailymotion\.com\/embed|streamable\.com\/e\/)/i;
 
+  // wry defines window.ipc in every frame on Windows, but only in the top frame on Linux; WebKitGTK's own
+  // message handler is there in every frame.
+  const post = s => (window.ipc ? window.ipc.postMessage(s) : window.webkit.messageHandlers.ipc.postMessage(s));
   const send = (kind, url, extra) =>
-    window.ipc.postMessage(JSON.stringify(Object.assign({ kind, url, referer: location.href, ua: navigator.userAgent }, extra)));
+    post(JSON.stringify(Object.assign({ kind, url, referer: location.href, ua: navigator.userAgent }, extra)));
 
   // Dailymotion players get the video id by script, so it only shows up in their own requests.
   const DM = /dailymotion\.com\/(?:player\/metadata\/video|cdn\/manifest\/video|embed\/video|video)\/([a-z0-9]+)/i;
@@ -73,7 +76,7 @@
     };
     const reportTitle = () => {
       const t = document.title || '';
-      if (last && t !== lastTitle) { lastTitle = t; window.ipc.postMessage(JSON.stringify({ kind: 'title', title: t })); }
+      if (last && t !== lastTitle) { lastTitle = t; post(JSON.stringify({ kind: 'title', title: t })); }
     };
     reportPage();
     setInterval(reportPage, 1000);
@@ -90,7 +93,7 @@
       btn.textContent = 'Download video';
       btn.style.cssText = 'font:600 14px system-ui,sans-serif;padding:10px 16px;border:0;border-radius:8px;' +
         'background:#e8590c;color:#fff;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.4)';
-      btn.onclick = () => window.ipc.postMessage(JSON.stringify({ kind: 'download' }));
+      btn.onclick = () => post(JSON.stringify({ kind: 'download' }));
       root.appendChild(btn);
       document.documentElement.appendChild(host);
     };

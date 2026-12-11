@@ -73,5 +73,17 @@ const media = () => sent.filter(s => s.kind === 'media').map(s => s.url);
   assert.deepStrictEqual(sent.filter(s => s.kind === 'page').map(s => s.title), ['Page One', 'Page Two']);
   // Only the late change is reported as a title; titles that came with a new page are not repeated.
   assert.deepStrictEqual(sent.filter(s => s.kind === 'title').map(s => s.title), ['Page One - late title']);
-  console.log('detect ok:', media().length, 'media,', 2, 'pages');
+
+  // A frame inside the page on Linux: wry gives it no window.ipc, only WebKitGTK's own message handler.
+  const framed = [];
+  const top = window;
+  globalThis.window = { webkit: { messageHandlers: { ipc: { postMessage: m => framed.push(JSON.parse(m)) } } }, top };
+  window.fetch = u => Promise.resolve({ url: u, headers: { get: () => '' } });
+  globalThis.location = { href: 'https://player.test/embed/9' };
+  new Function(fs.readFileSync(__dirname + '/../src/detect.js', 'utf8'))();
+  await window.fetch('https://cdn.test/v/index.m3u8');
+  assert.deepStrictEqual(framed.map(s => [s.kind, s.url, s.referer]),
+    [['media', 'https://cdn.test/v/index.m3u8', 'https://player.test/embed/9']]);
+  assert.ok(!window.__camallo, 'no button inside a frame');
+  console.log('detect ok:', media().length, 'media,', 2, 'pages, 1 frame');
 })().catch(e => { console.error(e); process.exit(1); });

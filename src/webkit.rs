@@ -88,7 +88,8 @@ pub fn run(url: String, profile: PathBuf) {
     let mut web_context = WebContext::new(Some(profile));
     let builder = WebViewBuilder::new_with_web_context(&mut web_context)
         .with_url(&url)
-        .with_initialization_script(SCRIPT)
+        // In every frame, as WebView2 does on Windows: players often live in an iframe of another site.
+        .with_initialization_script_for_main_only(SCRIPT, false)
         .with_ipc_handler(move |req| {
             let _ = page_proxy.send_event(req.body().clone());
         });
