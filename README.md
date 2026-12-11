@@ -188,7 +188,7 @@ cargo test -- --ignored real
 
 ```sh
 cargo build --release                        # target/release/camallo and target/release/camallo-browser
-packaging/linux/build-appimage.sh 0.7.0      # dist/camallo-0.7.0-linux-x86_64.AppImage
+packaging/linux/build-appimage.sh 0.7.1      # dist/camallo-0.7.1-linux-x86_64.AppImage
 xvfb-run -a packaging/linux/check-browser.sh target/release/camallo-browser
 ```
 
