@@ -781,8 +781,11 @@ impl eframe::App for App {
                 self.list(ui, &snap, &mut actions);
             });
 
-        ui::border(ui.ctx());
-        ui::resize_edges(ui.ctx());
+        // On macOS the system's frame draws the edge and does the resizing.
+        if !cfg!(target_os = "macos") {
+            ui::border(ui.ctx());
+            ui::resize_edges(ui.ctx());
+        }
 
         if set != snap.set {
             actions.push(Action::Settings(set));

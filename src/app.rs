@@ -1209,7 +1209,9 @@ impl App {
 pub fn open_path(p: &Path) {
     #[cfg(windows)]
     let _ = Command::new("explorer").arg(p).spawn();
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    let _ = Command::new("/usr/bin/open").arg(p).spawn();
+    #[cfg(target_os = "linux")]
     let _ = Command::new("xdg-open").arg(p).spawn();
 }
 
@@ -1222,7 +1224,9 @@ fn reveal(p: &Path) {
             .raw_arg(format!("/select,\"{}\"", p.display()))
             .spawn();
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    let _ = Command::new("/usr/bin/open").arg("-R").arg(p).spawn();
+    #[cfg(target_os = "linux")]
     crate::filemanager::reveal(p);
 }
 

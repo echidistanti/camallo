@@ -7,7 +7,7 @@ mod deps;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod detector;
 mod fetch;
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 mod filemanager;
 mod icon;
 mod job;
@@ -30,9 +30,18 @@ fn main() -> eframe::Result {
         return Ok(());
     }
     let mut viewport = eframe::egui::ViewportBuilder::default()
-        .with_decorations(false)
         .with_inner_size([900.0, 640.0])
         .with_min_inner_size([760.0, 420.0]);
+    // On macOS the window keeps the system's frame, its buttons, resizing and full screen included, with the title
+    // bar made see-through: Camallo's dark bar shows under the buttons. Elsewhere Camallo draws the whole frame.
+    viewport = if cfg!(target_os = "macos") {
+        viewport
+            .with_fullsize_content_view(true)
+            .with_titlebar_shown(false)
+            .with_title_shown(false)
+    } else {
+        viewport.with_decorations(false)
+    };
     if let Some((rgba, width, height)) = icon::rgba() {
         viewport = viewport.with_icon(eframe::egui::IconData {
             rgba,

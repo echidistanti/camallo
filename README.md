@@ -2,11 +2,11 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Latest release](https://img.shields.io/github/v/release/echidistanti/camallo)](https://github.com/echidistanti/camallo/releases/latest)
-![Platform: Windows x64 and Linux x86_64](https://img.shields.io/badge/platform-Windows%20x64%20%C2%B7%20Linux%20x86__64%20(testing)-lightgrey)
+![Platform: Windows x64, Linux x86_64 and macOS Apple Silicon](https://img.shields.io/badge/platform-Windows%20x64%20%C2%B7%20Linux%20x86__64%20%C2%B7%20macOS%20arm64%20(testing)-lightgrey)
 
-A small app for saving videos, on Windows and, in testing, on Linux. Paste the link of a video or a playlist and pick the quality of each video, or open the built-in browser and let Camallo notice the video that a page is playing. The downloading itself is done by [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [ffmpeg](https://ffmpeg.org/); Camallo is the interface, the queue and the part that finds videos yt-dlp does not know how to find on its own.
+A small app for saving videos, on Windows, on Linux and, in testing, on Macs with Apple Silicon. Paste the link of a video or a playlist and pick the quality of each video, or open the built-in browser and let Camallo notice the video that a page is playing. The downloading itself is done by [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [ffmpeg](https://ffmpeg.org/); Camallo is the interface, the queue and the part that finds videos yt-dlp does not know how to find on its own.
 
-It is written in Rust, ships as a single executable on Windows and as an AppImage on Linux, and keeps its own copies of yt-dlp and ffmpeg up to date.
+It is written in Rust, ships as a single executable on Windows, as an AppImage on Linux and as an app in a zip on macOS, and keeps its own copies of yt-dlp and ffmpeg up to date.
 
 > Camallo is an independent project, written from scratch. It is not affiliated with, endorsed by or derived from the code of Downie, Video DownloadHelper, yt-dlp or ffmpeg.
 
@@ -15,6 +15,7 @@ It is written in Rust, ships as a single executable on Windows and as an AppImag
 - [What it does](#what-it-does)
 - [Install](#install)
 - [Linux](#linux-testing)
+- [macOS](#macos-testing)
 - [Using Camallo](#using-camallo)
 - [Settings](#settings)
 - [Where things are stored](#where-things-are-stored)
@@ -36,7 +37,7 @@ It is written in Rust, ships as a single executable on Windows and as an AppImag
 - **Safe file names.** Files never overwrite each other: a clash becomes `name (1)`, `name (2)` and so on. Titles are cleaned so that Windows and Linux accept them as file names.
 - **Self-maintaining.** On first run Camallo downloads yt-dlp and ffmpeg and checks their SHA-256 checksums. Later runs look for a newer yt-dlp before the first video is read (waiting at most eight seconds on a slow connection), and the window says which version it is and whether it was updated.
 - **A custom window.** Dark theme with a single purple accent and a black title bar drawn by the app. Layout inspired by [youtube-dl-gui](https://github.com/jely2002/youtube-dl-gui).
-- **Windows and Linux.** The same program on both. The Linux version is new and marked as testing, see [Linux](#linux-testing).
+- **Windows, Linux and macOS.** The same program on all three. The Mac version is the newest and marked as testing, see [macOS](#macos-testing).
 
 ## Install
 
@@ -73,6 +74,25 @@ The Linux version is new. What has been checked: the automated tests, the main w
 - **The browser window takes about 25 seconds to appear.** GTK asks the desktop's portal service over D-Bus before it shows anything, and waits that long when the service is installed but never answers (this is what GitHub's runners do). Start Camallo with `DBUS_SESSION_BUS_ADDRESS=disabled:` in the environment to skip the wait; "Show in folder" then just opens the folder.
 - **A page's video does not play in the built-in browser.** WebKitGTK plays what the system's GStreamer can decode, and some distributions ship without H.264. Detection still sees what the page asks for, so the video may be found all the same.
 - **Show in folder** asks the file manager over D-Bus to select the file, and opens the folder when none answers.
+
+## macOS (testing)
+
+Download `camallo-<version>-macos-arm64.zip` from the [latest release](https://github.com/echidistanti/camallo/releases/latest), unzip it and move `Camallo.app` to *Applications*. Camallo has no Apple developer signature, so the first start is refused: open *System Settings → Privacy & Security*, scroll to the line about Camallo and press *Open Anyway*. That is needed once for each version. There is no update notice on macOS; download the next release by hand.
+
+To skip the *Open Anyway* step, download it with `curl` in Terminal: a file fetched that way is not marked as coming from the internet, so macOS opens it without asking. Put the version you want in `v` (it is in the release title):
+
+```sh
+v=0.8.0
+curl -LO "https://github.com/echidistanti/camallo/releases/download/v$v/camallo-$v-macos-arm64.zip"
+ditto -x -k "camallo-$v-macos-arm64.zip" /Applications
+```
+
+- **Apple Silicon only** (M1 and later), macOS 11 or newer.
+- An internet connection on first run: yt-dlp (`yt-dlp_macos`, about 35 MB) and ffmpeg with ffprobe (the signed Apple Silicon builds by [Martin Riedl](https://ffmpeg.martin-riedl.de), about 60 MB together, MP3 encoder included) are downloaded automatically and checked against their SHA-256, as on the other systems.
+- **The built-in browser is Safari's engine** (WKWebView), in a window of Camallo's own; its cookies and logins are kept apart from Safari's. Apple offers no public way to see a web view's network responses, so Camallo uses WebKit's own resource-load delegate (`_WKResourceLoadDelegate`), which is not public. Camallo checks that it exists before using it: if a future macOS removes it, the browser keeps working with the page script alone, which still finds most videos.
+- **Show in folder** selects the file in the Finder.
+
+What has been checked: the automated tests, and the app starting on an Apple Silicon machine at GitHub. What has not: a real Mac, the browser on real sites and the downloads.
 
 ## Using Camallo
 
@@ -118,17 +138,17 @@ MP4 prefers H.264 video with AAC audio, so the files play almost everywhere. MKV
 
 ## Where things are stored
 
-| What | Windows | Linux |
-| --- | --- | --- |
-| Program | `%LOCALAPPDATA%\Programs\Camallo\camallo.exe` (installer) | wherever the AppImage is kept |
-| Settings | `%LOCALAPPDATA%\Camallo\settings.json` | `~/.local/share/camallo/settings.json` |
-| History | `%LOCALAPPDATA%\Camallo\history.json` | `~/.local/share/camallo/history.json` |
-| yt-dlp and ffmpeg | `%LOCALAPPDATA%\Camallo\bin\` | `~/.local/share/camallo/bin/` |
-| WebView2 loader | `%LOCALAPPDATA%\Camallo\runtime\` | not used |
-| Built-in browser profile (cookies, logins) | `%LOCALAPPDATA%\Camallo\webview\` (versions up to 0.6.0 kept it in `camallo.exe.WebView2`, next to the executable) | `~/.local/share/camallo/webview/` |
-| Downloaded videos | the folder chosen in the settings | the folder chosen in the settings |
+| What | Windows | Linux | macOS |
+| --- | --- | --- | --- |
+| Program | `%LOCALAPPDATA%\Programs\Camallo\camallo.exe` (installer) | wherever the AppImage is kept | `Camallo.app`, usually in *Applications* |
+| Settings | `%LOCALAPPDATA%\Camallo\settings.json` | `~/.local/share/camallo/settings.json` | `~/Library/Application Support/Camallo/settings.json` |
+| History | `%LOCALAPPDATA%\Camallo\history.json` | `~/.local/share/camallo/history.json` | `~/Library/Application Support/Camallo/history.json` |
+| yt-dlp and ffmpeg | `%LOCALAPPDATA%\Camallo\bin\` | `~/.local/share/camallo/bin/` | `~/Library/Application Support/Camallo/bin/` |
+| WebView2 loader | `%LOCALAPPDATA%\Camallo\runtime\` | not used | not used |
+| Built-in browser profile (cookies, logins) | `%LOCALAPPDATA%\Camallo\webview\` (versions up to 0.6.0 kept it in `camallo.exe.WebView2`, next to the executable) | `~/.local/share/camallo/webview/` | WebKit's own store for the app, in `~/Library/WebKit/` |
+| Downloaded videos | the folder chosen in the settings | the folder chosen in the settings | the folder chosen in the settings |
 
-Camallo has no telemetry and no account. It talks to the network only to fetch yt-dlp from its GitHub releases, ffmpeg from [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) (Windows) or [FFmpeg-Builds](https://github.com/FFmpeg-Builds/FFmpeg-Builds) (Linux), the pages and media you ask for, their thumbnails, and a size check on plain video files it detects.
+Camallo has no telemetry and no account. It talks to the network only to fetch yt-dlp from its GitHub releases, ffmpeg from [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) (Windows), [FFmpeg-Builds](https://github.com/FFmpeg-Builds/FFmpeg-Builds) (Linux) or [Martin Riedl](https://ffmpeg.martin-riedl.de) (macOS), the pages and media you ask for, their thumbnails, and a size check on plain video files it detects.
 
 ## How it works
 
@@ -152,7 +172,7 @@ Camallo has no telemetry and no account. It talks to the network only to fetch y
 - **Main window** (`src/app.rs`, `src/view.rs`, `src/ui.rs`): an [egui](https://github.com/emilk/egui) application. Widgets and icons are drawn by hand, so the look does not depend on which glyphs a font has. State is shared with worker threads that read addresses, fetch thumbnails and run downloads.
 - **Reading an address** (`src/fetch.rs`, `src/probe.rs`): `yt-dlp -J` for a single video, `--flat-playlist` for a list, then one call per entry for its formats. The result is turned into the height and size options shown on a card.
 - **Downloading** (`src/job.rs`): builds the yt-dlp command line. The format selector takes the best picture not taller than the chosen height with the best sound, and falls back to the best available if nothing fits. A job can carry alternative addresses and tries them in order. Stopping a download ends the whole process tree, because yt-dlp starts the real interpreter and ffmpeg: `taskkill /T` on Windows, a process group of its own on Linux.
-- **Built-in browser** (`src/browser.rs`, `src/webkit.rs`, `src/bin/camallo-browser.rs`): a process of its own that prints what it finds as JSON lines on stdout, which the main window reads. This keeps a crashing page away from the queue. On Windows it is the same executable, started with `--browser <url>`, running a WebView2 window. On Linux it is `camallo-browser`, next to the main program, running a WebKitGTK window: the main program does not link WebKitGTK, so it starts on a system that lacks it and says what to install when the browser is asked for.
+- **Built-in browser** (`src/browser.rs`, `src/webkit.rs`, `src/bin/camallo-browser.rs`): a process of its own that prints what it finds as JSON lines on stdout, which the main window reads. This keeps a crashing page away from the queue. On Windows it is the same executable, started with `--browser <url>`, running a WebView2 window; on macOS too, running a WKWebView window, whose network responses arrive through WebKit's private resource-load delegate. On Linux it is `camallo-browser`, next to the main program, running a WebKitGTK window: the main program does not link WebKitGTK, so it starts on a system that lacks it and says what to install when the browser is asked for.
 - **Detection** (`src/detect.js`, `src/net.rs`, `src/detector.rs`): two sources feed the detector. A script injected in every frame watches `fetch`, `XMLHttpRequest`, the page's resource timings, `<video>` and `<source>` elements, `og:video` metadata and iframes of known players. In parallel, a handler on the WebView2 `WebResourceResponseReceived` event (on Linux, WebKitGTK's `resource-load-started` and the response of each resource) sees every network response with its headers, so streams whose address has no telltale extension are caught by content type. The detector deduplicates and ranks the candidates, names them, and sends up to six, best first, to the main window.
 - **Dependencies** (`src/deps.rs`): downloads yt-dlp and ffmpeg (`yt-dlp.exe` and the gyan.dev build on Windows; `yt-dlp_linux` and the GPL build of the newest release branch of FFmpeg-Builds on Linux), verifies SHA-256 checksums, and lets yt-dlp update itself on later starts.
 - **WebView2 loader** (`vendor/webview2-com-sys`): on the `windows-gnu` target the upstream crate imports `WebView2Loader.dll`, and without that DLL next to the executable Windows refuses to start the program. The vendored copy looks up the five loader functions at first use and carries the DLL inside the executable, writing it once to a per-user folder. See [`vendor/webview2-com-sys/NOTE.md`](vendor/webview2-com-sys/NOTE.md).
@@ -202,9 +222,16 @@ CAMALLO_FAKE_FEED=messages.jsonl cargo run
 
 Each line of the file is one JSON message such as the injected script would send. Press the globe icon: the browser process that starts feeds those messages to the main window, one every second and a half.
 
+### macOS
+
+```sh
+cargo build --release                          # target/release/camallo (the browser is the same program)
+packaging/macos/build-app.sh 0.8.0             # dist/camallo-0.8.0-macos-arm64.zip, with Camallo.app inside
+```
+
 ## Releases and the installer
 
-Publishing a release on GitHub is all it takes. The workflow in [`.github/workflows/release.yml`](.github/workflows/release.yml) builds `camallo.exe` from the tag, attaches the portable `camallo-<version>-windows-x64.7z`, builds `camallo-<version>-linux-x86_64.AppImage` on Ubuntu 22.04 and attaches that, with its `.zsync` file, too, and then calls [`.github/workflows/installer.yml`](.github/workflows/installer.yml), which builds the Windows installer with [Inno Setup](https://jrsoftware.org/isinfo.php) from [`installer/camallo.iss`](installer/camallo.iss) and uploads `camallo-<version>-windows-x64-setup.exe` to the same release. Every push to `main` also runs the tests on both systems and builds the exe and the AppImage ([`ci.yml`](.github/workflows/ci.yml)), kept for a week as artifacts.
+Publishing a release on GitHub is all it takes. The workflow in [`.github/workflows/release.yml`](.github/workflows/release.yml) builds `camallo.exe` from the tag, attaches the portable `camallo-<version>-windows-x64.7z`, builds `camallo-<version>-linux-x86_64.AppImage` on Ubuntu 22.04 and attaches that, with its `.zsync` file, too, builds `camallo-<version>-macos-arm64.zip` on an Apple Silicon runner and attaches it (GitHub's Mac machines are often busy, so it can arrive later; *Re-run failed jobs* builds it again if it was cancelled), and then calls [`.github/workflows/installer.yml`](.github/workflows/installer.yml), which builds the Windows installer with [Inno Setup](https://jrsoftware.org/isinfo.php) from [`installer/camallo.iss`](installer/camallo.iss) and uploads `camallo-<version>-windows-x64-setup.exe` to the same release. Every push to `main` also runs the tests on all three systems and builds the exe, the AppImage and the Mac app ([`ci.yml`](.github/workflows/ci.yml)), kept for a week as artifacts.
 
 To build the installer by hand, put `camallo.exe` in a folder, then run:
 
@@ -229,7 +256,7 @@ src/
   deps.rs        first-run download and verification of yt-dlp and ffmpeg
   settings.rs    settings, history, paths
   thumbs.rs      thumbnails for the list
-  browser.rs     built-in browser: the WebView2 process on Windows, how the browser is started and what is said when it fails
+  browser.rs     built-in browser: the WebView2 process on Windows, the WKWebView one on macOS, how the browser is started and what is said when it fails
   webkit.rs      the browser window on Linux (WebKitGTK), run by camallo-browser
   cand.rs        one way to fetch a video, shared by the main program and the browser
   filemanager.rs "Show in folder" on Linux, over D-Bus
@@ -240,6 +267,7 @@ tests/           tests for detect.js
 vendor/          webview2-com-sys with the loader carried inside the program
 installer/       Inno Setup script
 packaging/linux/ the AppImage script, the desktop entry and the browser check
+packaging/macos/ the script that packs Camallo.app into a zip, and its Info.plist
 assets/          the icon: icon.svg is the source, icon.ico goes into the executable, the PNGs into the windows
 build.rs         embeds the icon in the Windows executable
 .github/         workflows: tests and build, release, installer
@@ -254,10 +282,11 @@ Camallo is a tool for saving videos you are entitled to save: your own, ones und
 | Software | Role | License |
 | --- | --- | --- |
 | [yt-dlp](https://github.com/yt-dlp/yt-dlp) | reads addresses and downloads | Unlicense, downloaded at first run |
-| [FFmpeg](https://ffmpeg.org/), builds by [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) (Windows) and [FFmpeg-Builds](https://github.com/FFmpeg-Builds/FFmpeg-Builds) (Linux) | merges, remuxes and converts | GPL or LGPL depending on the build; downloaded at first run, not redistributed here |
+| [FFmpeg](https://ffmpeg.org/), builds by [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) (Windows), [FFmpeg-Builds](https://github.com/FFmpeg-Builds/FFmpeg-Builds) (Linux) and [Martin Riedl](https://ffmpeg.martin-riedl.de) (macOS) | merges, remuxes and converts | GPL or LGPL depending on the build; downloaded at first run, not redistributed here |
 | [egui / eframe](https://github.com/emilk/egui) | interface | MIT or Apache-2.0 |
 | [wry](https://github.com/tauri-apps/wry) and [tao](https://github.com/tauri-apps/tao) | built-in browser window | wry: Apache-2.0 or MIT; tao: Apache-2.0 |
 | [WebKitGTK](https://webkitgtk.org/) | the browser engine on Linux, taken from the system | LGPL and BSD; not shipped |
+| [objc2](https://github.com/madsmtm/objc2) | talks to WebKit on macOS, for the browser's network listener | MIT |
 | [winresource](https://github.com/BenjaminRi/winresource) | build-time only: embeds the icon in the executable | MIT |
 | [webview2-com-sys](https://github.com/wravery/webview2-rs) | WebView2 bindings, vendored with changes | MIT, see [`vendor/webview2-com-sys/LICENSE`](vendor/webview2-com-sys/LICENSE) |
 | `WebView2Loader.dll` | WebView2 loader, from the webview2-com-sys package, signed by Microsoft and carried inside the executable | Microsoft WebView2 SDK terms |

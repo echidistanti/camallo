@@ -16,8 +16,10 @@ const YT_BASE: &str = "https://github.com/yt-dlp/yt-dlp/releases/latest/download
 /// The file of the yt-dlp release that runs on this system, and the name it is kept under.
 #[cfg(windows)]
 const YT_ASSET: &str = "yt-dlp.exe";
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 const YT_ASSET: &str = "yt-dlp_linux";
+#[cfg(target_os = "macos")]
+const YT_ASSET: &str = "yt-dlp_macos";
 
 #[cfg(windows)]
 const EXE: &str = ".exe";
@@ -29,13 +31,23 @@ const FF_ZIP: &str = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentia
 
 /// Where the Linux builds of ffmpeg are kept. The `latest` release holds the current build of every
 /// branch, with a `checksums.sha256` next to them.
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 const FF_LINUX_BASE: &str =
     "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest";
 
-/// `%LOCALAPPDATA%\Camallo` on Windows, `~/.local/share/camallo` on Linux, where folders are lower case by habit.
+/// Where the macOS builds of ffmpeg are kept: signed builds for Apple Silicon by Martin Riedl, MP3 encoder included,
+/// one zip per program with a `.sha256` next to it.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+const FF_MAC_BASE: &str = "https://ffmpeg.martin-riedl.de";
+
+/// `%LOCALAPPDATA%\Camallo` on Windows, `~/Library/Application Support/Camallo` on macOS, `~/.local/share/camallo`
+/// on Linux, where folders are lower case by habit.
 pub fn data_dir() -> PathBuf {
-    let name = if cfg!(windows) { "Camallo" } else { "camallo" };
+    let name = if cfg!(any(windows, target_os = "macos")) {
+        "Camallo"
+    } else {
+        "camallo"
+    };
     dirs::data_local_dir()
         .unwrap_or_else(std::env::temp_dir)
         .join(name)
@@ -160,10 +172,69 @@ fn download_ffmpeg(bin: &Path, status: &mut dyn FnMut(&str)) -> Result<(), Strin
     Ok(())
 }
 
+/// macOS: ffmpeg and ffprobe of the newest release build for Apple Silicon by Martin Riedl.
+#[cfg(target_os = "macos")]
+fn download_ffmpeg(bin: &Path, status: &mut dyn FnMut(&str)) -> Result<(), String> {
+    status("Looking for the current ffmpeg build...");
+    let latest = format!("{FF_MAC_BASE}/redirect/latest/macos/arm64/release/ffmpeg.zip");
+    let resp = ureq::get(&latest)
+        .config()
+        .max_redirects(0)
+        .build()
+        .call()
+        .map_err(|e| format!("{latest}: {e}"))?;
+    let dir = resp
+        .headers()
+        .get("location")
+        .and_then(|v| v.to_str().ok())
+        .and_then(mac_build_dir)
+        .ok_or("the site with the macOS builds of ffmpeg did not name its newest build")?;
+    for tool in ["ffmpeg", "ffprobe"] {
+        status(&format!("Downloading {tool} (about 30 MB)..."));
+        let name = format!("{tool}.zip");
+        let zip = verified(
+            &format!("{dir}/{name}"),
+            &format!("{dir}/{name}.sha256"),
+            &name,
+        )?;
+        unzip_tool(zip, tool, bin)?;
+    }
+    Ok(())
+}
+
+/// The folder of the newest macOS release build. For scripts the site offers only an address that leads to the
+/// newest zip: `/redirect/latest/macos/arm64/release/ffmpeg.zip` answers with
+/// `/download/macos/arm64/1795207104_9.1/ffmpeg.zip`. The checksums have no such address, so they are read from
+/// the folder it names. A folder anywhere else than on the same site is not taken.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn mac_build_dir(location: &str) -> Option<String> {
+    let path = location.strip_prefix(FF_MAC_BASE).unwrap_or(location);
+    let dir = path.strip_suffix("/ffmpeg.zip")?;
+    let build = dir.strip_prefix("/download/macos/arm64/")?;
+    let plain = !build.is_empty()
+        && build
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c));
+    plain.then(|| format!("{FF_MAC_BASE}{dir}"))
+}
+
+/// Takes the one program out of its zip, where it sits alone at the top. Its signature is inside the file, so it
+/// survives the copy.
+#[cfg(target_os = "macos")]
+fn unzip_tool(zip: Vec<u8>, tool: &str, bin: &Path) -> Result<(), String> {
+    let mut ar = zip::ZipArchive::new(std::io::Cursor::new(zip)).map_err(|e| e.to_string())?;
+    let mut f = ar
+        .by_name(tool)
+        .map_err(|_| format!("{tool} was not in the archive"))?;
+    write_atomic(&bin.join(tool), |out| {
+        std::io::copy(&mut f, out).map(|_| ())
+    })
+}
+
 /// Linux: the GPL build (static, with the encoders yt-dlp may ask for, MP3 among them) of the newest
 /// release branch of FFmpeg-Builds. The system's own ffmpeg is not used: some distributions build theirs
 /// without the MP3 encoder.
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 fn download_ffmpeg(bin: &Path, status: &mut dyn FnMut(&str)) -> Result<(), String> {
     status("Looking for the current ffmpeg build...");
     let sums =
@@ -187,7 +258,7 @@ fn download_ffmpeg(bin: &Path, status: &mut dyn FnMut(&str)) -> Result<(), Strin
 /// `ffmpeg-n9.0-latest-linux64-gpl-9.0.tar.xz` and the like. The branches come and go, so the name is read
 /// from the list; the build of the development branch is the fallback when no release branch is there.
 /// Returns the file name and its SHA-256.
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 fn pick_linux_build(sums: &str) -> Option<(String, String)> {
     let version = |name: &str| -> Option<(u32, u32)> {
         let rest = name.strip_prefix("ffmpeg-n")?.strip_suffix(".tar.xz")?;
@@ -221,7 +292,7 @@ fn pick_linux_build(sums: &str) -> Option<(String, String)> {
 
 /// Takes `ffmpeg` and `ffprobe` out of a .tar.xz, whatever the folder inside it is called, and makes them
 /// runnable. Stops reading as soon as it has both.
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 fn unpack_tar_xz(archive: Vec<u8>, bin: &Path) -> Result<(), String> {
     const TOOLS: [&str; 2] = ["ffmpeg", "ffprobe"];
     let mut tar = tar::Archive::new(lzma_rust2::XzReader::new(
@@ -484,9 +555,74 @@ mod tests {
         assert_eq!(expected_hash(sums, "missing.exe"), None);
     }
 
+    #[test]
+    fn the_mac_build_folder_is_read_from_where_latest_leads_and_only_on_the_same_site() {
+        let want =
+            Some("https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1".to_string());
+        assert_eq!(
+            mac_build_dir(
+                "https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/ffmpeg.zip"
+            ),
+            want
+        );
+        assert_eq!(
+            mac_build_dir("/download/macos/arm64/1795207104_9.1/ffmpeg.zip"),
+            want,
+            "a relative address"
+        );
+        assert_eq!(
+            mac_build_dir(
+                "https://elsewhere.example/download/macos/arm64/1795207104_9.1/ffmpeg.zip"
+            ),
+            None
+        );
+        assert_eq!(
+            mac_build_dir("/download/linux/arm64/1795207104_9.1/ffmpeg.zip"),
+            None,
+            "not a macOS build"
+        );
+        assert_eq!(
+            mac_build_dir("/download/macos/arm64/../../x/ffmpeg.zip"),
+            None
+        );
+        assert_eq!(mac_build_dir("/download/macos/arm64//ffmpeg.zip"), None);
+    }
+
+    /// A zip made like the real ones: the program alone at the top.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_program_comes_out_of_its_zip_and_can_run() {
+        use std::io::Write;
+        use std::os::unix::fs::PermissionsExt;
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        zip.start_file("ffprobe", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(b"not really ffprobe\n").unwrap();
+        let data = zip.finish().unwrap().into_inner();
+        let dir = std::env::temp_dir().join(format!("camallo-zip-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        unzip_tool(data, "ffprobe", &dir).unwrap();
+        assert_eq!(
+            std::fs::read(dir.join("ffprobe")).unwrap(),
+            b"not really ffprobe\n"
+        );
+        let mode = std::fs::metadata(dir.join("ffprobe"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o111, 0o111, "runnable");
+        assert!(unzip_tool(b"<html>Not found</html>".to_vec(), "ffmpeg", &dir).is_err());
+        assert_eq!(
+            std::fs::read_dir(&dir).unwrap().count(),
+            1,
+            "nothing else is written"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// The first lines of the real list at FFmpeg-Builds, with a branch that is older and one that is only
     /// the development branch among them.
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
     const LIST: &str = "\
 405ea9c76429c4b4ae777c6bc6748658b789e3bd6ff2541f52d54fd1cd2e605b  ffmpeg-master-latest-linux64-gpl-shared.tar.xz
 231bf775a8800a6d148777b4be81a6f7e21b095d8f7e76b4fe02585806682cb6  ffmpeg-master-latest-linux64-gpl.tar.xz
@@ -499,7 +635,7 @@ af5e4d9df419a247aa7d9a666bc5a4a10263d442998f5da235423ff8e687bbd5  ffmpeg-n9.0-la
 1111111111111111111111111111111111111111111111111111111111111111  ffmpeg-n10.0-latest-win64-gpl-10.0.zip
 ";
 
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
     #[test]
     fn the_newest_gpl_release_branch_is_picked_from_the_list() {
         let (name, hash) = pick_linux_build(LIST).unwrap();
@@ -513,7 +649,7 @@ af5e4d9df419a247aa7d9a666bc5a4a10263d442998f5da235423ff8e687bbd5  ffmpeg-n9.0-la
         );
     }
 
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
     #[test]
     fn branch_numbers_compare_as_numbers_not_as_text() {
         let sums = "aa  ffmpeg-n9.0-latest-linux64-gpl-9.0.tar.xz\nbb  ffmpeg-n10.1-latest-linux64-gpl-10.1.tar.xz\ncc  ffmpeg-n10.0-latest-linux64-gpl-10.0.tar.xz\n";
@@ -523,7 +659,7 @@ af5e4d9df419a247aa7d9a666bc5a4a10263d442998f5da235423ff8e687bbd5  ffmpeg-n9.0-la
         );
     }
 
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
     #[test]
     fn without_a_release_branch_the_development_build_is_used() {
         let sums =
@@ -544,7 +680,7 @@ af5e4d9df419a247aa7d9a666bc5a4a10263d442998f5da235423ff8e687bbd5  ffmpeg-n9.0-la
 
     /// A tiny archive built like the real one: the two programs in `bin/`, next to a third program, a
     /// manual and a file with the same name somewhere else.
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     #[test]
     fn the_two_programs_come_out_of_a_tar_xz_and_can_run() {
         use std::os::unix::fs::PermissionsExt;
@@ -582,7 +718,7 @@ af5e4d9df419a247aa7d9a666bc5a4a10263d442998f5da235423ff8e687bbd5  ffmpeg-n9.0-la
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
     #[test]
     fn an_archive_without_the_programs_is_an_error_and_writes_nothing() {
         let dir = std::env::temp_dir().join(format!("camallo-txz-none-{}", std::process::id()));
@@ -611,7 +747,7 @@ af5e4d9df419a247aa7d9a666bc5a4a10263d442998f5da235423ff8e687bbd5  ffmpeg-n9.0-la
     }
 
     /// Runs only when CAMALLO_TEST_TXZ names a real FFmpeg-Builds archive (about 60 MB).
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     #[test]
     fn the_real_linux_archive_gives_both_programs() {
         let Some(file) = std::env::var_os("CAMALLO_TEST_TXZ") else {

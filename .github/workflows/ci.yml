@@ -1,7 +1,8 @@
 name: CI
 
-# Every push builds camallo.exe and the Linux AppImage the way a release does, runs the tests and checks the
-# formatting. The exe and the AppImage are kept for a week as artifacts, to try them before a release is made.
+# Every push builds camallo.exe, the Linux AppImage and the Mac app the way a release does, runs the tests and checks
+# the formatting. The exe, the AppImage and the zipped app are kept for a week as artifacts, to try them before a
+# release is made.
 on:
   push:
     branches: [main]
@@ -78,6 +79,42 @@ jobs:
           name: camallo-linux-x86_64-appimage
           path: dist/*.AppImage
           retention-days: 7
+
+  # Apple Silicon. The app is packed and started, and a screenshot of its window is kept with the zip for a week.
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Test
+        run: cargo test --locked
+      - name: Build
+        run: cargo build --release --locked
+      - name: Pack the app
+        run: packaging/macos/build-app.sh "0.0.0-ci" target/release/camallo dist
+      - name: Start it
+        # The program is still running after 15 seconds if its window came up.
+        run: |
+          ditto -x -k dist/camallo-0.0.0-ci-macos-arm64.zip "$RUNNER_TEMP/app"
+          codesign --verify --deep --strict "$RUNNER_TEMP/app/Camallo.app"
+          "$RUNNER_TEMP/app/Camallo.app/Contents/MacOS/camallo" &
+          pid=$!
+          sleep 15
+          screencapture -x "$RUNNER_TEMP/window.png" || true
+          kill -0 "$pid"
+          kill "$pid"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: camallo-macos-arm64
+          path: dist/*.zip
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-screenshot
+          path: ${{ runner.temp }}/window.png
+          retention-days: 7
+          if-no-files-found: ignore
 
   format:
     runs-on: ubuntu-latest

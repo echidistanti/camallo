@@ -90,9 +90,23 @@ pub fn apply(ctx: &egui::Context) {
     });
 }
 
-/// Windows ships Segoe UI, which reads better than the bundled font; the bundled ones stay as fallback.
-#[cfg_attr(not(windows), allow(unused_variables))]
+/// Windows ships Segoe UI and macOS San Francisco, which read better than the bundled font; the bundled ones stay
+/// as fallback.
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(unused_variables))]
 pub fn fonts(ctx: &egui::Context) {
+    #[cfg(target_os = "macos")]
+    if let Ok(bytes) = std::fs::read("/System/Library/Fonts/SFNS.ttf") {
+        let mut defs = egui::FontDefinitions::default();
+        defs.font_data.insert(
+            "sf".into(),
+            std::sync::Arc::new(egui::FontData::from_owned(bytes)),
+        );
+        defs.families
+            .entry(egui::FontFamily::Proportional)
+            .or_default()
+            .insert(0, "sf".into());
+        ctx.set_fonts(defs);
+    }
     #[cfg(windows)]
     {
         use std::sync::Arc;
@@ -474,7 +488,9 @@ fn window_button(ui: &mut Ui, icon: Icon, danger: bool) -> Response {
 pub const TITLE_HEIGHT: f32 = 34.0;
 
 /// The window has no frame of the system, so this bar does what the frame did: name, move, minimise, maximise, close.
+/// On macOS the system's own three buttons sit at its left end, so the name moves past them and Windows' are left out.
 pub fn title_bar(ui: &mut Ui) {
+    let past_buttons = if cfg!(target_os = "macos") { 64.0 } else { 0.0 };
     let ctx = ui.ctx().clone();
     let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
     let bar = ui.max_rect();
@@ -491,7 +507,7 @@ pub fn title_bar(ui: &mut Ui) {
         ctx.send_viewport_cmd(ViewportCommand::Maximized(!maximized));
     }
     let p = ui.painter();
-    let mid = pos2(bar.left() + 25.0, bar.center().y);
+    let mid = pos2(bar.left() + past_buttons + 25.0, bar.center().y);
     p.rect_filled(
         Rect::from_center_size(mid, vec2(16.0, 16.0)),
         CornerRadius::same(5),
@@ -507,12 +523,15 @@ pub fn title_bar(ui: &mut Ui) {
         Stroke::NONE,
     ));
     p.text(
-        pos2(bar.left() + 40.0, bar.center().y),
+        pos2(bar.left() + past_buttons + 40.0, bar.center().y),
         Align2::LEFT_CENTER,
         "Camallo",
         FontId::proportional(13.0),
         MUTED,
     );
+    if cfg!(target_os = "macos") {
+        return;
+    }
 
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
         ui.spacing_mut().item_spacing.x = 0.0;

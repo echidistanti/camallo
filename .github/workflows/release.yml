@@ -3,7 +3,9 @@ name: Release
 # Publishing a release builds everything on GitHub: camallo.exe for Windows (MSVC) from the tag, the portable
 # camallo-<version>-windows-x64.7z attached to the release, and then the setup (see installer.yml). On Linux it
 # builds camallo-<version>-linux-x86_64.AppImage and attaches that too, with the .zsync file that lets
-# AppImage updaters (Gear Lever, AppImageUpdate) find and fetch the next release.
+# AppImage updaters (Gear Lever, AppImageUpdate) find and fetch the next release. On a Mac with Apple Silicon it builds
+# camallo-<version>-macos-arm64.zip, with Camallo.app inside; GitHub's Mac machines are often busy, so that one may
+# arrive later than the others, and "Re-run failed jobs" builds it again if it was cancelled for lack of a machine.
 on:
   release:
     types: [published]
@@ -72,6 +74,27 @@ jobs:
           version="${TAG#v}"
           packaging/linux/build-appimage.sh "$version" target/release dist
           gh release upload "$TAG" "dist/camallo-$version-linux-x86_64.AppImage" "dist/camallo-$version-linux-x86_64.AppImage.zsync" --repo "$GITHUB_REPOSITORY" --clobber
+
+  macos:
+    runs-on: macos-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag }}
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build camallo
+        run: cargo build --release --locked
+
+      - name: Pack the app and attach it to the release
+        run: |
+          version="${TAG#v}"
+          packaging/macos/build-app.sh "$version" target/release/camallo dist
+          gh release upload "$TAG" "dist/camallo-$version-macos-arm64.zip" --repo "$GITHUB_REPOSITORY" --clobber
 
   installer:
     needs: build
