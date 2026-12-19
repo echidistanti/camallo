@@ -82,7 +82,7 @@ Download `camallo-<version>-macos-arm64.zip` from the [latest release](https://g
 To skip the *Open Anyway* step, download it with `curl` in Terminal: a file fetched that way is not marked as coming from the internet, so macOS opens it without asking. Put the version you want in `v` (it is in the release title):
 
 ```sh
-v=0.8.0
+v=0.8.1
 curl -LO "https://github.com/echidistanti/camallo/releases/download/v$v/camallo-$v-macos-arm64.zip"
 ditto -x -k "camallo-$v-macos-arm64.zip" /Applications
 ```
@@ -226,7 +226,7 @@ Each line of the file is one JSON message such as the injected script would send
 
 ```sh
 cargo build --release                          # target/release/camallo (the browser is the same program)
-packaging/macos/build-app.sh 0.8.0             # dist/camallo-0.8.0-macos-arm64.zip, with Camallo.app inside
+packaging/macos/build-app.sh 0.8.1             # dist/camallo-0.8.1-macos-arm64.zip, with Camallo.app inside
 ```
 
 ## Releases and the installer

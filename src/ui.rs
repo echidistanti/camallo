@@ -432,6 +432,30 @@ pub fn draw_icon_inline(ui: &mut Ui, icon: Icon, color: Color32) {
     draw_icon(ui.painter(), rect.center(), icon, color);
 }
 
+/// The right-click menu of a text field, which egui does not have: cut, copy and paste, with the
+/// keys that do the same. The field takes the focus back first, because the clipboard commands act
+/// on the focused field.
+pub fn edit_menu(field: &Response) {
+    field.context_menu(|ui| {
+        for (label, key, cmd) in [
+            ("Cut", egui::Key::X, ViewportCommand::RequestCut),
+            ("Copy", egui::Key::C, ViewportCommand::RequestCopy),
+            ("Paste", egui::Key::V, ViewportCommand::RequestPaste),
+        ] {
+            let keys = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, key);
+            let text = ui.ctx().format_shortcut(&keys);
+            if ui
+                .add(egui::Button::new(label).shortcut_text(text))
+                .clicked()
+            {
+                field.request_focus();
+                ui.ctx().send_viewport_cmd(cmd);
+                ui.close();
+            }
+        }
+    });
+}
+
 /// A round button with an icon, like the ones around the list in youtube-dl-gui.
 pub fn icon_button(ui: &mut Ui, icon: Icon, on: bool) -> Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(34.0, 34.0), Sense::click());

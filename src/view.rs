@@ -501,6 +501,7 @@ impl App {
                         .margin(Margin::symmetric(14, 9))
                         .align(egui::Align2::LEFT_CENTER),
                 );
+                ui::edit_menu(&r);
                 if r.changed() {
                     self.bad_input = false;
                 }
@@ -547,12 +548,13 @@ impl App {
                     });
                     ui.end_row();
                     ui.label(muted("Subfolder"));
-                    ui.add(
+                    let sub = ui.add(
                         egui::TextEdit::singleline(&mut set.subdir)
                             .hint_text("optional")
                             .desired_width(180.0)
                             .margin(Margin::symmetric(10, 6)),
                     );
+                    ui::edit_menu(&sub);
                     ui.end_row();
                     ui.label(muted("Downloads at once"));
                     egui::ComboBox::from_id_salt("parallel")
