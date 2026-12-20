@@ -513,7 +513,6 @@ fn window_button(ui: &mut Ui, icon: Icon, danger: bool) -> Response {
 
 pub const TITLE_HEIGHT: f32 = 34.0;
 
-/// The window has no frame of the system, so this bar does what the frame did: name, move, minimise, maximise, close.
 /// The arrow of the icon for a tile `w` wide centred on `c`, with the measures of assets/icon.svg (on 512):
 /// shaft, head and tray.
 fn download_mark(p: &Painter, c: Pos2, w: f32, ink: Color32) {
@@ -535,6 +534,7 @@ fn download_mark(p: &Painter, c: Pos2, w: f32, ink: Color32) {
     );
 }
 
+/// The window has no frame of the system, so this bar does what the frame did: name, move, minimise, maximise, close.
 /// On macOS the system's own three buttons sit at its left end, so the name moves past them and Windows' are left out.
 pub fn title_bar(ui: &mut Ui) {
     let past_buttons = if cfg!(target_os = "macos") { 64.0 } else { 0.0 };
