@@ -31,12 +31,12 @@ It is written in Rust, ships as a single executable on Windows, as an AppImage o
 
 - **Link in, cards out.** Paste a video or playlist address and press Add. yt-dlp reads it, and every video gets its own card with thumbnail, title, duration, estimated size and its own choice of type and quality. Nothing downloads until you press Download (unless you turn on [Start at once](#settings)).
 - **Playlists stay together.** A playlist becomes a group of cards, one per video, up to 200. Lists inside lists, such as the tabs of a channel, are opened as well.
-- **A browser that finds the video for you.** When yt-dlp cannot read a page, the card offers the built-in browser. Open the page, play the video, and a purple **Video detected** panel appears with a Download button. Detection works on what the network carries, so it does not depend on the page's markup.
+- **A browser that finds the video for you.** When yt-dlp cannot read a page, the card offers the built-in browser. Open the page, play the video, and a violet **Video detected** panel appears with a Download button. Detection works on what the network carries, so it does not depend on the page's markup.
 - **Formats.** MP4, MKV or WebM for video, MP3 for audio only. Quality cap of Highest, 1080p, 720p or 480p, chosen per video or for all of them at once.
 - **A real queue.** One to four downloads in parallel, progress ring per card, Cancel, Retry, Open and Show in folder, plus a history of finished downloads.
 - **Safe file names.** Files never overwrite each other: a clash becomes `name (1)`, `name (2)` and so on. Titles are cleaned so that Windows and Linux accept them as file names.
 - **Self-maintaining.** On first run Camallo downloads yt-dlp and ffmpeg and checks their SHA-256 checksums. Later runs look for a newer yt-dlp before the first video is read (waiting at most eight seconds on a slow connection), and the window says which version it is and whether it was updated.
-- **A custom window.** Dark theme with a single purple accent and a black title bar drawn by the app. Layout inspired by [youtube-dl-gui](https://github.com/jely2002/youtube-dl-gui).
+- **A custom window.** Dark theme with a single dusty violet accent and a black title bar drawn by the app. Layout inspired by [youtube-dl-gui](https://github.com/jely2002/youtube-dl-gui).
 - **Windows, Linux and macOS.** The same program on all three. The Mac version is the newest and marked as testing, see [macOS](#macos-testing).
 
 ## Install

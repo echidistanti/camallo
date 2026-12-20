@@ -15,12 +15,14 @@ pub const LINE: Color32 = Color32::from_rgb(0x3b, 0x40, 0x44);
 pub const TEXT: Color32 = Color32::from_rgb(0xe8, 0xea, 0xec);
 pub const MUTED: Color32 = Color32::from_rgb(0x9b, 0xa1, 0xa7);
 pub const TITLE: Color32 = Color32::from_rgb(0x0f, 0x10, 0x11);
-/// Fill of the main buttons, the progress ring and the video badge.
-pub const ACCENT: Color32 = Color32::from_rgb(0x8b, 0x5c, 0xf6);
-pub const ACCENT_HOVER: Color32 = Color32::from_rgb(0xa1, 0x7c, 0xf8);
+/// Fill of the main buttons, the progress ring, the video badge and the icon tile: a dusty violet, since each app
+/// of the family has its own accent. White on it reads at 5.5:1.
+pub const ACCENT: Color32 = Color32::from_rgb(0x6a, 0x5d, 0xb0);
+/// Under the pointer, a little lighter: white stays above 4.5:1.
+pub const ACCENT_HOVER: Color32 = Color32::from_rgb(0x74, 0x68, 0xbb);
 /// The accent as text or outline on a dark background: lighter, so it stays readable.
-pub const ACCENT_TEXT: Color32 = Color32::from_rgb(0xb9, 0xa3, 0xfb);
-pub const ACCENT_DIM: Color32 = Color32::from_rgb(0x2b, 0x23, 0x48);
+pub const ACCENT_TEXT: Color32 = Color32::from_rgb(0xc3, 0xbb, 0xec);
+pub const ACCENT_DIM: Color32 = Color32::from_rgb(0x2a, 0x27, 0x40);
 pub const ON_ACCENT: Color32 = Color32::WHITE;
 pub const DANGER: Color32 = Color32::from_rgb(0xf0, 0x5d, 0x5d);
 pub const DANGER_DIM: Color32 = Color32::from_rgb(0x41, 0x25, 0x28);
@@ -165,7 +167,7 @@ impl Kind {
             Kind::Selected => (
                 ACCENT_TEXT,
                 ACCENT_DIM,
-                Color32::from_rgb(0x38, 0x2d, 0x5e),
+                Color32::from_rgb(0x36, 0x32, 0x52),
                 Stroke::new(1.0, ACCENT),
             ),
         }
@@ -512,6 +514,27 @@ fn window_button(ui: &mut Ui, icon: Icon, danger: bool) -> Response {
 pub const TITLE_HEIGHT: f32 = 34.0;
 
 /// The window has no frame of the system, so this bar does what the frame did: name, move, minimise, maximise, close.
+/// The arrow of the icon for a tile `w` wide centred on `c`, with the measures of assets/icon.svg (on 512):
+/// shaft, head and tray.
+fn download_mark(p: &Painter, c: Pos2, w: f32, ink: Color32) {
+    let u = w / 480.0;
+    let at = |x: f32, y: f32| c + vec2(x - 256.0, y - 256.0) * u;
+    let r = CornerRadius::same((14.0 * u).round() as u8);
+    p.rect_filled(
+        Rect::from_min_max(at(222.0, 94.0), at(290.0, 270.0)),
+        r,
+        ink,
+    );
+    let head = vec![at(138.0, 240.0), at(374.0, 240.0), at(256.0, 366.0)];
+    p.add(Shape::convex_polygon(head, ink, Stroke::NONE));
+    let r = CornerRadius::same((22.0 * u).round() as u8);
+    p.rect_filled(
+        Rect::from_min_max(at(132.0, 382.0), at(380.0, 426.0)),
+        r,
+        ink,
+    );
+}
+
 /// On macOS the system's own three buttons sit at its left end, so the name moves past them and Windows' are left out.
 pub fn title_bar(ui: &mut Ui) {
     let past_buttons = if cfg!(target_os = "macos") { 64.0 } else { 0.0 };
@@ -531,21 +554,14 @@ pub fn title_bar(ui: &mut Ui) {
         ctx.send_viewport_cmd(ViewportCommand::Maximized(!maximized));
     }
     let p = ui.painter();
+    // The icon of the program in small: the violet tile with the white download arrow.
     let mid = pos2(bar.left() + past_buttons + 25.0, bar.center().y);
     p.rect_filled(
         Rect::from_center_size(mid, vec2(16.0, 16.0)),
-        CornerRadius::same(5),
+        CornerRadius::same(4),
         ACCENT,
     );
-    p.add(Shape::convex_polygon(
-        vec![
-            mid + vec2(-2.5, -4.0),
-            mid + vec2(-2.5, 4.0),
-            mid + vec2(4.0, 0.0),
-        ],
-        ON_ACCENT,
-        Stroke::NONE,
-    ));
+    download_mark(p, mid, 16.0, ON_ACCENT);
     p.text(
         pos2(bar.left() + past_buttons + 40.0, bar.center().y),
         Align2::LEFT_CENTER,
