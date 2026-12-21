@@ -8,6 +8,8 @@ A small app for saving videos, on Windows, on Linux and, in testing, on Macs wit
 
 It is written in Rust, ships as a single executable on Windows, as an AppImage on Linux and as an app in a zip on macOS, and keeps its own copies of yt-dlp and ffmpeg up to date.
 
+<img src="docs/window.png" alt="Camallo with a Video detected panel above a list of videos: two downloading, one ready with its quality, one done, one failed" width="760">
+
 > Camallo is an independent project, written from scratch. It is not affiliated with, endorsed by or derived from the code of Downie, Video DownloadHelper, yt-dlp or ffmpeg.
 
 ## Contents
@@ -33,9 +35,9 @@ It is written in Rust, ships as a single executable on Windows, as an AppImage o
 - **Playlists stay together.** A playlist becomes a group of cards, one per video, up to 200. Lists inside lists, such as the tabs of a channel, are opened as well.
 - **A browser that finds the video for you.** When yt-dlp cannot read a page, the card offers the built-in browser. Open the page, play the video, and a violet **Video detected** panel appears with a Download button. Detection works on what the network carries, so it does not depend on the page's markup.
 - **Formats.** MP4, MKV or WebM for video, MP3 for audio only. Quality cap of Highest, 1080p, 720p or 480p, chosen per video or for all of them at once.
-- **A real queue.** One to four downloads in parallel, progress ring per card, Cancel, Retry, Open and Show in folder, plus a history of finished downloads.
+- **A real queue.** One to four downloads in parallel, progress per card, a round × to cancel one, Retry, Open and Show in folder, plus a history of finished downloads (clearing it asks first).
 - **Safe file names.** Files never overwrite each other: a clash becomes `name (1)`, `name (2)` and so on. Titles are cleaned so that Windows and Linux accept them as file names.
-- **Self-maintaining.** On first run Camallo downloads yt-dlp and ffmpeg and checks their SHA-256 checksums. Later runs look for a newer yt-dlp before the first video is read (waiting at most eight seconds on a slow connection), and the window says which version it is and whether it was updated.
+- **Self-maintaining.** On first run Camallo downloads yt-dlp and ffmpeg and checks their SHA-256 checksums. Later runs look for a newer yt-dlp before the first video is read (waiting at most eight seconds on a slow connection), and the window says which version it is and whether it was updated. If they cannot be downloaded, a card at the top of the list says why and offers **Try again**; links added meanwhile go ahead once the tools are ready.
 - **A custom window.** Dark theme with a single dusty violet accent and a black title bar drawn by the app. Layout inspired by [youtube-dl-gui](https://github.com/jely2002/youtube-dl-gui).
 - **Windows, Linux and macOS.** The same program on all three. The Mac version is the newest and marked as testing, see [macOS](#macos-testing).
 
@@ -96,7 +98,7 @@ What has been checked: the automated tests, and the app starting on an Apple Sil
 
 ## Using Camallo
 
-1. **Add a link.** Paste an address in the bar at the top and press **Add**. Only single `http` or `https` addresses are accepted.
+1. **Add a link.** The address bar at the top has the focus when Camallo opens: paste and press Enter, or **Add**. Only single `http` or `https` addresses are accepted.
 2. **Choose.** Each card shows what the video offers. Pick type (video or audio) and quality for that video, or use the bar at the bottom to set them for every video in the list.
 3. **Download.** Press **Download** on a card, or the one at the bottom for all of them. Files go to the folder shown in the settings.
 4. **Open the result.** A finished card offers **Open** (plays the file) and **Show** (reveals it in Explorer, or in the file manager on Linux).

@@ -1,0 +1,37 @@
+# Rifà gli screenshot del README su Linux, con i modi dimostrativi della build di debug: si avvia a mano da Actions e
+# lascia le immagini per una settimana, da controllare e copiare in docs/.
+name: Screenshots
+
+on:
+  workflow_dispatch:
+  # Also on a pull request that changes the screenshots themselves, so they can be looked at before merging.
+  pull_request:
+    paths:
+      - .github/screenshots.sh
+      - .github/workflows/screenshots.yml
+
+permissions:
+  contents: read
+
+jobs:
+  shots:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: System libraries and tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libxkbcommon-dev libgl1-mesa-dev \
+            libgl1-mesa-dri libegl1 libxkbcommon-x11-0 libxcursor1 libxrandr2 libxi6 libx11-xcb1 xvfb xdotool imagemagick
+          sudo mkdir -p /home/user && sudo chown "$USER" /home/user
+      # The demo modes exist only in a debug build.
+      - run: cargo build --locked
+      - run: bash .github/screenshots.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: shots/
+          retention-days: 7

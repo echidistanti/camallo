@@ -2,9 +2,9 @@
 //! Icons are drawn with shapes, so they do not depend on which glyphs a font has.
 
 use eframe::egui::{
-    self, Align2, Color32, CornerRadius, FontId, Margin, Painter, PointerButton, Pos2, Rect,
-    ResizeDirection, Response, RichText, Sense, Shape, Stroke, StrokeKind, TextStyle, Ui, Vec2,
-    ViewportCommand, pos2, vec2,
+    self, Align2, Color32, CornerRadius, FontId, Id, Key, Margin, Painter, PointerButton, Pos2,
+    Rect, ResizeDirection, Response, RichText, Role, Sense, Shape, Stroke, StrokeKind, TextStyle,
+    Ui, Vec2, ViewportCommand, WidgetInfo, pos2, vec2,
 };
 
 pub const BG: Color32 = Color32::from_rgb(0x1a, 0x1c, 0x1e);
@@ -26,6 +26,7 @@ pub const ACCENT_DIM: Color32 = Color32::from_rgb(0x2a, 0x27, 0x40);
 pub const ON_ACCENT: Color32 = Color32::WHITE;
 pub const DANGER: Color32 = Color32::from_rgb(0xf0, 0x5d, 0x5d);
 pub const DANGER_DIM: Color32 = Color32::from_rgb(0x41, 0x25, 0x28);
+const DANGER_DIM_HOVER: Color32 = Color32::from_rgb(0x52, 0x2e, 0x31);
 
 const HOVER: Color32 = Color32::from_rgb(0x42, 0x47, 0x4c);
 const PRESSED: Color32 = Color32::from_rgb(0x4c, 0x52, 0x58);
@@ -146,6 +147,80 @@ pub fn fonts(ctx: &egui::Context) {
     }
 }
 
+fn mode_id() -> Id {
+    Id::NULL.with("keyboard_mode")
+}
+
+/// Remembers whether the last input was a key that moves the focus or a press of the pointer. A ring around a
+/// control belongs to the keyboard: after a click it would only be noise. Called once per frame.
+pub fn track_input_mode(ctx: &egui::Context) {
+    let (keys, pressed) = ctx.input(|i| {
+        let keys = [
+            Key::Tab,
+            Key::ArrowUp,
+            Key::ArrowDown,
+            Key::ArrowLeft,
+            Key::ArrowRight,
+            Key::Enter,
+            Key::Space,
+        ]
+        .into_iter()
+        .any(|k| i.key_pressed(k));
+        (keys, i.pointer.any_pressed())
+    });
+    if pressed {
+        ctx.data_mut(|d| d.insert_temp(mode_id(), false));
+    } else if keys {
+        ctx.data_mut(|d| d.insert_temp(mode_id(), true));
+    }
+}
+
+enum FocusShape {
+    Pill(Rect),
+    /// A box with the given corner radius, for the controls that are not pills.
+    Round(Rect, u8),
+    Circle(Pos2, f32),
+}
+
+/// The outline that shows which control the keyboard has reached; the same on every custom control, drawn a
+/// little outside it so it never covers the control's own edge.
+fn focus_ring(ui: &Ui, resp: &Response, shape: FocusShape) {
+    let keyboard = ui.data(|d| d.get_temp::<bool>(mode_id())).unwrap_or(false);
+    if !(resp.has_focus() && keyboard) {
+        return;
+    }
+    let stroke = Stroke::new(2.0, ACCENT_TEXT);
+    let p = ui.painter();
+    match shape {
+        FocusShape::Pill(r) => {
+            p.rect_stroke(
+                r.expand(3.0),
+                CornerRadius::same(255),
+                stroke,
+                StrokeKind::Middle,
+            );
+        }
+        FocusShape::Round(r, radius) => {
+            p.rect_stroke(
+                r.expand(3.0),
+                CornerRadius::same(radius.saturating_add(3)),
+                stroke,
+                StrokeKind::Middle,
+            );
+        }
+        FocusShape::Circle(c, radius) => {
+            p.circle_stroke(c, radius + 3.0, stroke);
+        }
+    }
+}
+
+/// egui does not scroll to a control the Tab key reaches: a long list would leave it out of sight.
+pub fn keep_in_view(resp: &Response) {
+    if resp.gained_focus() {
+        resp.scroll_to_me(None);
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub enum Kind {
     /// The one action of the moment.
@@ -155,6 +230,8 @@ pub enum Kind {
     Ghost,
     /// A choice that is on.
     Selected,
+    /// An action that throws something away: red, so it is not taken for the safe answer.
+    Danger,
 }
 
 impl Kind {
@@ -170,6 +247,12 @@ impl Kind {
                 Color32::from_rgb(0x36, 0x32, 0x52),
                 Stroke::new(1.0, ACCENT),
             ),
+            Kind::Danger => (
+                DANGER,
+                DANGER_DIM,
+                DANGER_DIM_HOVER,
+                Stroke::new(1.0, DANGER),
+            ),
         }
     }
 }
@@ -182,7 +265,10 @@ pub fn pill(ui: &mut Ui, text: &str, kind: Kind, size: f32) -> Response {
         .layout_no_wrap(text.to_owned(), FontId::proportional(size), fg);
     let pad = vec2(size * 0.95, size * 0.5);
     let (rect, resp) = ui.allocate_exact_size(galley.size() + pad * 2.0, Sense::click());
+    resp.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), text));
+    keep_in_view(&resp);
     if ui.is_rect_visible(rect) {
+        focus_ring(ui, &resp, FocusShape::Pill(rect));
         let enabled = ui.is_enabled();
         let bg = if !enabled {
             fill.gamma_multiply(0.45)
@@ -222,7 +308,89 @@ pub fn pill(ui: &mut Ui, text: &str, kind: Kind, size: f32) -> Response {
 
 /// Small button for the usual size of text.
 pub fn button(ui: &mut Ui, text: &str, kind: Kind) -> Response {
-    pill(ui, text, kind, 14.0)
+    pill(ui, text, kind, BUTTON_TEXT)
+}
+
+/// Text size of `button`.
+pub const BUTTON_TEXT: f32 = 14.0;
+
+/// The width `pill` will take for `text` at `size`, to keep room for it before it is drawn.
+pub fn pill_width(ui: &Ui, text: &str, size: f32) -> f32 {
+    ui.painter()
+        .layout_no_wrap(text.to_owned(), FontId::proportional(size), TEXT)
+        .size()
+        .x
+        + size * 0.95 * 2.0
+}
+
+/// Moves on along a row so that what is added after takes exactly `width` at its right end. Rows are built in the
+/// order they are read, so the Tab key goes from left to right; what sits at the right is measured first.
+pub fn push_right(ui: &mut Ui, width: f32) {
+    let rest = ui.available_width() - width;
+    if rest > 0.0 {
+        ui.add_space(rest);
+    }
+}
+
+/// Two or more choices of which one is on, side by side in one track: each a radio button for a screen reader and
+/// a stop of the Tab key. Returns the part clicked.
+pub fn segmented(ui: &mut Ui, labels: &[&str], selected: usize) -> Option<usize> {
+    let font = FontId::proportional(BUTTON_TEXT);
+    let widths: Vec<f32> = labels
+        .iter()
+        .map(|l| {
+            ui.painter()
+                .layout_no_wrap((*l).to_owned(), font.clone(), TEXT)
+                .size()
+                .x
+                + 26.0
+        })
+        .collect();
+    let height = 32.0;
+    let (rect, _) = ui.allocate_exact_size(
+        vec2(widths.iter().sum::<f32>() + 4.0, height),
+        Sense::hover(),
+    );
+    let enabled = ui.is_enabled();
+    ui.painter()
+        .rect_filled(rect, CornerRadius::same(255), FIELD);
+    let mut x = rect.left() + 2.0;
+    let mut clicked = None;
+    for (n, (&label, &w)) in labels.iter().zip(&widths).enumerate() {
+        let r = Rect::from_min_size(pos2(x, rect.top() + 2.0), vec2(w, height - 4.0));
+        x += w;
+        let resp = ui.interact(r, ui.id().with(("segment", labels[0], n)), Sense::click());
+        let on = n == selected;
+        resp.widget_info(|| WidgetInfo::selected(Role::RadioButton, enabled, on, label));
+        focus_ring(ui, &resp, FocusShape::Pill(r));
+        let hot = resp.hovered() && enabled;
+        let (fill, stroke) = match (on, hot) {
+            (true, _) => (ACCENT_DIM, Stroke::new(1.0, ACCENT)),
+            (false, true) => (HOVER, Stroke::NONE),
+            (false, false) => (Color32::TRANSPARENT, Stroke::NONE),
+        };
+        ui.painter()
+            .rect(r, CornerRadius::same(255), fill, stroke, StrokeKind::Inside);
+        let color = if on { ACCENT_TEXT } else { TEXT };
+        ui.painter().text(
+            r.center(),
+            Align2::CENTER_CENTER,
+            label,
+            font.clone(),
+            if enabled {
+                color
+            } else {
+                color.gamma_multiply(0.5)
+            },
+        );
+        if hot {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        if resp.clicked() {
+            clicked = Some(n);
+        }
+    }
+    clicked
 }
 
 /// A rounded box for one item of a list.
@@ -274,10 +442,16 @@ fn cross_lines(p: &egui::Painter, c: Pos2, d: f32, stroke: Stroke) {
     p.line_segment([c + vec2(-d, d), c + vec2(d, -d)], stroke);
 }
 
-/// A round "x" to remove an item from the list.
-pub fn close(ui: &mut Ui) -> Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::click());
+/// Size of the round "x".
+pub const CLOSE: f32 = 26.0;
+
+/// A round "x" to remove an item from the list. `label` is what a screen reader says.
+pub fn close(ui: &mut Ui, label: &str) -> Response {
+    let (rect, resp) = ui.allocate_exact_size(vec2(CLOSE, CLOSE), Sense::click());
+    resp.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), label));
+    keep_in_view(&resp);
     if ui.is_rect_visible(rect) {
+        focus_ring(ui, &resp, FocusShape::Circle(rect.center(), CLOSE / 2.0));
         let hot = resp.hovered();
         if hot {
             ui.painter().circle_filled(rect.center(), 13.0, FIELD);
@@ -288,11 +462,10 @@ pub fn close(ui: &mut Ui) -> Response {
             4.5,
             Stroke::new(1.6, if hot { TEXT } else { MUTED }),
         );
-        ui.ctx().set_cursor_icon(if hot {
-            egui::CursorIcon::PointingHand
-        } else {
-            egui::CursorIcon::Default
-        });
+        // Only while hovered: the plain arrow otherwise would undo the hand that something under the pointer asked for.
+        if hot {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
     }
     resp
 }
@@ -458,10 +631,21 @@ pub fn edit_menu(field: &Response) {
     });
 }
 
-/// A round button with an icon, like the ones around the list in youtube-dl-gui.
-pub fn icon_button(ui: &mut Ui, icon: Icon, on: bool) -> Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(34.0, 34.0), Sense::click());
+/// Size of `icon_button`.
+pub const ICON_BUTTON: f32 = 34.0;
+
+/// A round button with an icon, like the ones around the list in youtube-dl-gui. `label` is what a screen reader says;
+/// `on` marks a button that shows something while it is pressed in.
+pub fn icon_button(ui: &mut Ui, icon: Icon, on: bool, label: &str) -> Response {
+    let (rect, resp) = ui.allocate_exact_size(vec2(ICON_BUTTON, ICON_BUTTON), Sense::click());
+    resp.widget_info(|| WidgetInfo::selected(Role::Button, ui.is_enabled(), on, label));
+    keep_in_view(&resp);
     if ui.is_rect_visible(rect) {
+        focus_ring(
+            ui,
+            &resp,
+            FocusShape::Circle(rect.center(), ICON_BUTTON / 2.0),
+        );
         let enabled = ui.is_enabled();
         let hot = resp.hovered() && enabled;
         if on {
@@ -492,8 +676,10 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, on: bool) -> Response {
 }
 
 /// A button of the title bar. `danger` turns red when hovered, like the close button of Windows.
-fn window_button(ui: &mut Ui, icon: Icon, danger: bool) -> Response {
+fn window_button(ui: &mut Ui, icon: Icon, danger: bool, label: &str) -> Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(46.0, ui.available_height()), Sense::click());
+    resp.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), label));
+    focus_ring(ui, &resp, FocusShape::Round(rect.shrink(4.0), 4));
     if resp.hovered() {
         let fill = if danger {
             Color32::from_rgb(0xe8, 0x11, 0x23)
@@ -573,24 +759,29 @@ pub fn title_bar(ui: &mut Ui) {
         return;
     }
 
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+    // Minimise, maximise, close: added in the order they are read, so the Tab key meets them that way.
+    let (icon, tip) = if maximized {
+        (Icon::Restore, "Restore")
+    } else {
+        (Icon::Maximize, "Maximize")
+    };
+    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
-        if window_button(ui, Icon::Close, true).clicked() {
-            ctx.send_viewport_cmd(ViewportCommand::Close);
-        }
-        let (icon, tip) = if maximized {
-            (Icon::Restore, "Restore")
-        } else {
-            (Icon::Maximize, "Maximize")
-        };
-        if window_button(ui, icon, false).on_hover_text(tip).clicked() {
-            ctx.send_viewport_cmd(ViewportCommand::Maximized(!maximized));
-        }
-        if window_button(ui, Icon::Minimize, false)
+        ui.add_space((ui.available_width() - 46.0 * 3.0).max(0.0));
+        if window_button(ui, Icon::Minimize, false, "Minimize")
             .on_hover_text("Minimize")
             .clicked()
         {
             ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
+        }
+        if window_button(ui, icon, false, tip)
+            .on_hover_text(tip)
+            .clicked()
+        {
+            ctx.send_viewport_cmd(ViewportCommand::Maximized(!maximized));
+        }
+        if window_button(ui, Icon::Close, true, "Close").clicked() {
+            ctx.send_viewport_cmd(ViewportCommand::Close);
         }
     });
 }
@@ -735,6 +926,58 @@ mod tests {
         assert_eq!(host_of("https://vimeo.com"), "vimeo.com");
         assert_eq!(host_of("https://a.test?x=1"), "a.test");
         assert_eq!(host_of("not a url"), "not a url");
+    }
+
+    /// Draws every custom control once with accessibility on and returns what a screen reader would meet: the role
+    /// and the name of each button and choice.
+    fn accessible_controls() -> Vec<(Role, String)> {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            pill(ui, "Download", Kind::Primary, 16.0);
+            close(ui, "Remove from the list");
+            icon_button(ui, Icon::Gear, false, "Settings");
+            icon_button(ui, Icon::Trash, false, "Clear finished");
+            window_button(ui, Icon::Close, true, "Close");
+            segmented(ui, &["Video", "Audio (MP3)"], 1);
+            pill(ui, "Clear history", Kind::Danger, 14.0);
+        });
+        out.textures_delta.clear();
+        let update = out
+            .platform_output
+            .accesskit_update
+            .take()
+            .expect("accessibility is on");
+        update
+            .nodes
+            .iter()
+            .filter(|(_, n)| matches!(n.role(), Role::Button | Role::RadioButton))
+            .map(|(_, n)| (n.role(), n.label().unwrap_or_default().to_owned()))
+            .collect()
+    }
+
+    #[test]
+    fn every_custom_control_has_a_name_for_a_screen_reader() {
+        let found = accessible_controls();
+        for (role, want) in [
+            (Role::Button, "Download"),
+            (Role::Button, "Remove from the list"),
+            (Role::Button, "Settings"),
+            (Role::Button, "Clear finished"),
+            (Role::Button, "Close"),
+            (Role::RadioButton, "Video"),
+            (Role::RadioButton, "Audio (MP3)"),
+            (Role::Button, "Clear history"),
+        ] {
+            assert!(
+                found.iter().any(|(r, n)| *r == role && n == want),
+                "no {role:?} named {want:?}, found {found:?}"
+            );
+        }
+        assert!(
+            found.iter().all(|(_, n)| !n.is_empty()),
+            "a control without a name: {found:?}"
+        );
     }
 
     #[test]
