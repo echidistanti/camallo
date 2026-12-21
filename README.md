@@ -8,7 +8,7 @@ A small app for saving videos, on Windows, on Linux and, in testing, on Macs wit
 
 It is written in Rust, ships as a single executable on Windows, as an AppImage on Linux and as an app in a zip on macOS, and keeps its own copies of yt-dlp and ffmpeg up to date.
 
-<img src="docs/window.png" alt="Camallo with a Video detected panel above a list of videos: two downloading, one ready with its quality, one done, one failed" width="760">
+<img src="docs/window.png" alt="Camallo with a Video detected panel above the list: one video being read, two downloading" width="760">
 
 > Camallo is an independent project, written from scratch. It is not affiliated with, endorsed by or derived from the code of Downie, Video DownloadHelper, yt-dlp or ffmpeg.
 
@@ -102,6 +102,10 @@ What has been checked: the automated tests, and the app starting on an Apple Sil
 2. **Choose.** Each card shows what the video offers. Pick type (video or audio) and quality for that video, or use the bar at the bottom to set them for every video in the list.
 3. **Download.** Press **Download** on a card, or the one at the bottom for all of them. Files go to the folder shown in the settings.
 4. **Open the result.** A finished card offers **Open** (plays the file) and **Show** (reveals it in Explorer, or in the file manager on Linux).
+
+<img src="docs/playlist.png" alt="A playlist of five lessons: three ready, each with its quality and a Download button, two being read" width="760">
+
+<sub>Screenshots rendered on Linux by the Screenshots workflow, from the demo modes of a debug build: made-up videos and pictures.</sub>
 
 ### When yt-dlp cannot read the address
 
