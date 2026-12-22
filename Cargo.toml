@@ -1,6 +1,6 @@
 [package]
 name = "camallo"
-version = "0.8.2"
+version = "0.9.0"
 edition = "2024"
 description = "Video downloader for Windows, Linux and macOS: paste a link or let the built-in browser find the video. yt-dlp and ffmpeg do the work."
 license = "MIT"
