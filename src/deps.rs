@@ -128,7 +128,7 @@ pub fn ensure(status: &mut dyn FnMut(&str)) -> Result<Deps, String> {
 
     let may_be_old = yt.exists();
     if !may_be_old {
-        status("Downloading yt-dlp...");
+        status("Downloading yt-dlp…");
         let data = verified(
             &format!("{YT_BASE}{YT_ASSET}"),
             &format!("{YT_BASE}SHA2-256SUMS"),
@@ -150,7 +150,7 @@ pub fn ensure(status: &mut dyn FnMut(&str)) -> Result<Deps, String> {
 /// Windows: the "essentials" build from gyan.dev, of which only ffmpeg.exe is kept.
 #[cfg(windows)]
 fn download_ffmpeg(bin: &Path, status: &mut dyn FnMut(&str)) -> Result<(), String> {
-    status("Downloading ffmpeg (about 30 MB)...");
+    status("Downloading ffmpeg (about 30 MB)…");
     let zip = verified(
         FF_ZIP,
         &format!("{FF_ZIP}.sha256"),
@@ -175,7 +175,7 @@ fn download_ffmpeg(bin: &Path, status: &mut dyn FnMut(&str)) -> Result<(), Strin
 /// macOS: ffmpeg and ffprobe of the newest release build for Apple Silicon by Martin Riedl.
 #[cfg(target_os = "macos")]
 fn download_ffmpeg(bin: &Path, status: &mut dyn FnMut(&str)) -> Result<(), String> {
-    status("Looking for the current ffmpeg build...");
+    status("Looking for the current ffmpeg build…");
     let latest = format!("{FF_MAC_BASE}/redirect/latest/macos/arm64/release/ffmpeg.zip");
     let resp = ureq::get(&latest)
         .config()
@@ -190,7 +190,7 @@ fn download_ffmpeg(bin: &Path, status: &mut dyn FnMut(&str)) -> Result<(), Strin
         .and_then(mac_build_dir)
         .ok_or("the site with the macOS builds of ffmpeg did not name its newest build")?;
     for tool in ["ffmpeg", "ffprobe"] {
-        status(&format!("Downloading {tool} (about 30 MB)..."));
+        status(&format!("Downloading {tool} (about 30 MB)…"));
         let name = format!("{tool}.zip");
         let zip = verified(
             &format!("{dir}/{name}"),
@@ -236,17 +236,17 @@ fn unzip_tool(zip: Vec<u8>, tool: &str, bin: &Path) -> Result<(), String> {
 /// without the MP3 encoder.
 #[cfg(target_os = "linux")]
 fn download_ffmpeg(bin: &Path, status: &mut dyn FnMut(&str)) -> Result<(), String> {
-    status("Looking for the current ffmpeg build...");
+    status("Looking for the current ffmpeg build…");
     let sums =
         String::from_utf8_lossy(&fetch(&format!("{FF_LINUX_BASE}/checksums.sha256"))?).into_owned();
     let (name, want) =
         pick_linux_build(&sums).ok_or("no Linux build in the list of ffmpeg builds")?;
-    status("Downloading ffmpeg (about 60 MB)...");
+    status("Downloading ffmpeg (about 60 MB)…");
     let archive = fetch(&format!("{FF_LINUX_BASE}/{name}"))?;
     if sha256_hex(&archive) != want {
         return Err(format!("checksum mismatch for {name}, file discarded"));
     }
-    status("Unpacking ffmpeg (about half a minute)...");
+    status("Unpacking ffmpeg (about half a minute)…");
     unpack_tar_xz(archive, bin)?;
     if !bin.join("ffmpeg").exists() {
         return Err("ffmpeg not found in archive".into());
@@ -420,7 +420,7 @@ fn why(said: &str) -> String {
         .map_or("no answer", |l| l);
     let line = line.trim_start_matches("ERROR:").trim();
     match line.char_indices().nth(70) {
-        Some((i, _)) => format!("{}...", &line[..i]),
+        Some((i, _)) => format!("{}…", &line[..i]),
         None => line.to_string(),
     }
 }

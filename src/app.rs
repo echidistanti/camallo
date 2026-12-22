@@ -105,7 +105,7 @@ impl Shared {
         Shared {
             jobs: vec![],
             found: vec![],
-            status: "Starting...".into(),
+            status: "Starting…".into(),
             set,
             history,
             queue: VecDeque::new(),
@@ -368,7 +368,7 @@ fn fetcher(sy: Sy, ctx: egui::Context) {
             (task, g.jobs[i].cand(), g.deps.clone().unwrap())
         };
         let r = match deps {
-            Err(e) => Err(format!("setup failed: {e}")),
+            Err(e) => Err(format!("{SETUP_FAILED}{e}")),
             Ok((yt, _)) => match task {
                 Fetch::List(_) => fetch::run(&yt, &cand),
                 Fetch::Detail(_) => probe::probe(&yt, &cand).map(Fetched::Video),
@@ -405,6 +405,9 @@ fn thumber(sy: Sy, ctx: egui::Context) {
     }
 }
 
+/// How the error of a card begins when yt-dlp or ffmpeg could not be had: such a card goes again once they are.
+const SETUP_FAILED: &str = "setup failed: ";
+
 /// The longest the queue waits at start-up for yt-dlp to finish looking for a newer release.
 const UPDATE_WAIT: Duration = Duration::from_secs(8);
 
@@ -420,7 +423,7 @@ fn setup(sy: Sy, ctx: egui::Context) {
         if d.may_be_old {
             // The queue waits for yt-dlp to be brought up to date, so that no download starts while it swaps its
             // own file. On a slow connection the wait ends after UPDATE_WAIT and the update goes on without it.
-            say("Checking yt-dlp...");
+            say("Checking yt-dlp…");
             let (tx, rx) = std::sync::mpsc::channel();
             let (yt, sy2, ctx2) = (d.yt.clone(), sy.clone(), ctx.clone());
             std::thread::spawn(move || {
@@ -445,6 +448,17 @@ fn setup(sy: Sy, ctx: egui::Context) {
         Ok(d) => {
             g.status = "Ready".into();
             g.deps = Some(Ok((d.yt, d.bin)));
+            // After a failed setup was tried again, the cards that failed only for lack of the tools go again.
+            let stuck: Vec<usize> = (0..g.jobs.len())
+                .filter(|&i| {
+                    !g.jobs[i].hidden
+                        && matches!(&g.jobs[i].state,
+                            State::Failed(e) | State::NoInfo(e) if e.starts_with(SETUP_FAILED))
+                })
+                .collect();
+            for i in stuck {
+                retry(&mut g, i);
+            }
         }
         Err(e) => {
             g.status = format!("Setup failed: {e}");
@@ -478,7 +492,7 @@ fn worker(sy: Sy, ctx: egui::Context) {
         };
         ctx.request_repaint();
         let r = match deps {
-            Err(e) => Err(format!("setup failed: {e}")),
+            Err(e) => Err(format!("{SETUP_FAILED}{e}")),
             Ok((yt, bin)) => {
                 let _ = std::fs::create_dir_all(&job.dir);
                 job::run_chain(&yt, &job, &bin, |p| {
@@ -734,8 +748,19 @@ fn on_browser_line(sy: &Sy, ctx: &egui::Context, v: &serde_json::Value) {
 #[cfg(debug_assertions)]
 fn demo(sy: &Sy, ctx: &egui::Context, mode: &str) {
     let mut s = lock(&sy.0);
-    if mode == "empty" {
-        return;
+    s.status = "Ready".into();
+    s.ytdlp = "yt-dlp 2026.11.20, up to date".into();
+    match mode {
+        "empty" => return,
+        // The first start on a machine with no connection: neither tool could be downloaded.
+        "setup-failed" => {
+            let e = "could not download yt-dlp: connection refused (github.com)".to_string();
+            s.status = format!("Setup failed: {e}");
+            s.ytdlp.clear();
+            s.deps = Some(Err(e));
+            return;
+        }
+        _ => {}
     }
     // Pictures drawn on the spot: a colour gradient per video.
     let picture = |s: &mut Shared, n: u8| -> String {
@@ -971,14 +996,26 @@ pub enum Action {
     Reveal(PathBuf),
     OpenFolder,
     ChangeFolder,
+    /// Ask before the history is cleared.
+    AskClearHistory,
     ClearHistory,
+    /// Try again to get yt-dlp and ffmpeg after it failed.
+    RetrySetup,
     Settings(Settings),
     /// Close the notice at the top of the list.
     DismissNotice,
 }
 
+/// Where getting yt-dlp and ffmpeg ready stands.
+pub enum Setup {
+    Working,
+    Failed(String),
+    Ready,
+}
+
 /// What the window needs to draw one frame, copied so the lock is not held while drawing.
 pub struct Snapshot {
+    pub setup: Setup,
     pub found: Vec<Found>,
     pub jobs: Vec<Job>,
     pub history: Vec<HistoryItem>,
@@ -1000,6 +1037,12 @@ pub struct App {
     /// The browser program; shared with the thread that reads what it prints.
     browser: Option<Arc<Mutex<Child>>>,
     pub show_settings: bool,
+    /// "Clear history" was pressed and waits for an answer.
+    pub confirm_clear: bool,
+    /// The address field has been given the focus once, at start.
+    pub focused_once: bool,
+    /// Height of the bottom bar's controls, as last drawn: the bar is sized before they are added.
+    pub toolbar_h: f32,
 }
 
 impl App {
@@ -1009,12 +1052,19 @@ impl App {
             Mutex::new(Shared::new(set, settings::load_history())),
             Condvar::new(),
         ));
+        // The made-up window of a demo does without the real yt-dlp and ffmpeg, so what it shows stays put.
         #[cfg(debug_assertions)]
-        if let Ok(mode) = std::env::var("CAMALLO_DEMO") {
-            demo(&sy, &ctx, &mode);
+        let demo_mode = std::env::var("CAMALLO_DEMO").ok();
+        #[cfg(not(debug_assertions))]
+        let demo_mode: Option<String> = None;
+        #[cfg(debug_assertions)]
+        if let Some(mode) = &demo_mode {
+            demo(&sy, &ctx, mode);
         }
-        let (s1, c1) = (sy.clone(), ctx.clone());
-        std::thread::spawn(move || setup(s1, c1));
+        if demo_mode.is_none() {
+            let (s1, c1) = (sy.clone(), ctx.clone());
+            std::thread::spawn(move || setup(s1, c1));
+        }
         for _ in 0..MAX_PARALLEL {
             let (s2, c2) = (sy.clone(), ctx.clone());
             std::thread::spawn(move || worker(s2, c2));
@@ -1034,6 +1084,9 @@ impl App {
             bad_input: false,
             browser: None,
             show_settings: false,
+            confirm_clear: false,
+            focused_once: false,
+            toolbar_h: 36.0,
         }
     }
 
@@ -1041,6 +1094,11 @@ impl App {
         let mut s = lock(&self.sy.0);
         s.prune_thumbs();
         Snapshot {
+            setup: match &s.deps {
+                None => Setup::Working,
+                Some(Err(e)) => Setup::Failed(e.clone()),
+                Some(Ok(_)) => Setup::Ready,
+            },
             found: s.found.clone(),
             jobs: s.jobs.clone(),
             history: s.history.clone(),
@@ -1187,10 +1245,23 @@ impl App {
                     s.set.save();
                 }
             }
+            Action::AskClearHistory => self.confirm_clear = true,
             Action::ClearHistory => {
                 let mut s = lock(m);
                 s.history.clear();
                 settings::save_history(&s.history);
+            }
+            Action::RetrySetup => {
+                {
+                    let mut s = lock(m);
+                    if !matches!(s.deps, Some(Err(_))) {
+                        return;
+                    }
+                    s.deps = None;
+                    s.status = "Starting…".into();
+                }
+                let (s1, c1) = (self.sy.clone(), self.ctx.clone());
+                std::thread::spawn(move || setup(s1, c1));
             }
             Action::Settings(n) => {
                 n.save();
