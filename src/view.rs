@@ -137,13 +137,20 @@ fn detected_card(ui: &mut egui::Ui, found: &[Found], page_title: &str, actions: 
                     }
                 },
                 |ui| {
-                    if ui::button(ui, "Add to list", ui::Kind::Soft)
+                    if ui::button(ui, (ui::Icon::ListPlus, "Add to list"), ui::Kind::Soft)
                         .on_hover_text("Read it with yt-dlp and choose quality first")
                         .clicked()
                     {
                         actions.push(Action::AddCand(found[0].cand()));
                     }
-                    if ui::pill(ui, "Download", ui::Kind::Primary, 16.0).clicked() {
+                    if ui::pill(
+                        ui,
+                        (ui::Icon::Download, "Download"),
+                        ui::Kind::Primary,
+                        16.0,
+                    )
+                    .clicked()
+                    {
                         actions.push(Action::DownloadAll(best_cands(found)));
                     }
                 },
@@ -173,10 +180,24 @@ fn detected_card(ui: &mut egui::Ui, found: &[Found], page_title: &str, actions: 
                                 });
                             },
                             |ui| {
-                                if ui::pill(ui, "Download", ui::Kind::Soft, 13.0).clicked() {
+                                if ui::pill(
+                                    ui,
+                                    (ui::Icon::Download, "Download"),
+                                    ui::Kind::Soft,
+                                    13.0,
+                                )
+                                .clicked()
+                                {
                                     actions.push(Action::Download(f.cand()));
                                 }
-                                if ui::pill(ui, "Add to list", ui::Kind::Ghost, 13.0).clicked() {
+                                if ui::pill(
+                                    ui,
+                                    (ui::Icon::ListPlus, "Add to list"),
+                                    ui::Kind::Ghost,
+                                    13.0,
+                                )
+                                .clicked()
+                                {
                                     actions.push(Action::AddCand(f.cand()));
                                 }
                             },
@@ -221,7 +242,13 @@ fn group_header(
                 };
                 ui.label(muted(n));
                 if ready > 0
-                    && ui::pill(ui, &format!("Download {ready}"), ui::Kind::Soft, 13.0).clicked()
+                    && ui::pill(
+                        ui,
+                        (ui::Icon::Download, &*format!("Download {ready}")),
+                        ui::Kind::Soft,
+                        13.0,
+                    )
+                    .clicked()
                 {
                     actions.push(Action::StartBatch(batch));
                 }
@@ -302,20 +329,32 @@ fn video_card(ui: &mut egui::Ui, i: usize, j: &Job, snap: &Snapshot, actions: &m
             |ui| match &j.state {
                 State::Fetching => remove_button(ui, i, actions),
                 State::NoInfo(_) => {
-                    if ui::pill(ui, "Open in browser", ui::Kind::Selected, 14.0)
-                        .on_hover_text("Open the page and let Camallo find the video")
-                        .clicked()
+                    if ui::pill(
+                        ui,
+                        (ui::Icon::Globe, "Open in browser"),
+                        ui::Kind::Selected,
+                        14.0,
+                    )
+                    .on_hover_text("Open the page and let Camallo find the video")
+                    .clicked()
                     {
                         actions.push(Action::Browser(j.url.clone()));
                     }
-                    if ui::button(ui, "Retry", ui::Kind::Ghost).clicked() {
+                    if ui::button(ui, (ui::Icon::Retry, "Retry"), ui::Kind::Ghost).clicked() {
                         actions.push(Action::Retry(i));
                     }
                     remove_button(ui, i, actions);
                 }
                 State::Ready => {
                     format_select(ui, i, j, actions);
-                    if ui::pill(ui, "Download", ui::Kind::Primary, 14.0).clicked() {
+                    if ui::pill(
+                        ui,
+                        (ui::Icon::Download, "Download"),
+                        ui::Kind::Primary,
+                        14.0,
+                    )
+                    .clicked()
+                    {
                         actions.push(Action::Start(i));
                     }
                     remove_button(ui, i, actions);
@@ -329,10 +368,10 @@ fn video_card(ui: &mut egui::Ui, i: usize, j: &Job, snap: &Snapshot, actions: &m
                 }
                 State::Done => {
                     if let Some(p) = &j.out {
-                        if ui::button(ui, "Open", ui::Kind::Primary).clicked() {
+                        if ui::button(ui, (ui::Icon::Play, "Open"), ui::Kind::Primary).clicked() {
                             actions.push(Action::Open(p.clone()));
                         }
-                        if ui::button(ui, "Show", ui::Kind::Soft)
+                        if ui::button(ui, (ui::Icon::Folder, "Show"), ui::Kind::Soft)
                             .on_hover_text("Show in the folder")
                             .clicked()
                         {
@@ -342,16 +381,16 @@ fn video_card(ui: &mut egui::Ui, i: usize, j: &Job, snap: &Snapshot, actions: &m
                     remove_button(ui, i, actions);
                 }
                 State::Cancelled => {
-                    if ui::button(ui, "Retry", ui::Kind::Soft).clicked() {
+                    if ui::button(ui, (ui::Icon::Retry, "Retry"), ui::Kind::Soft).clicked() {
                         actions.push(Action::Retry(i));
                     }
                     remove_button(ui, i, actions);
                 }
                 State::Failed(_) => {
-                    if ui::button(ui, "Retry", ui::Kind::Soft).clicked() {
+                    if ui::button(ui, (ui::Icon::Retry, "Retry"), ui::Kind::Soft).clicked() {
                         actions.push(Action::Retry(i));
                     }
-                    if ui::button(ui, "Browser", ui::Kind::Ghost)
+                    if ui::button(ui, (ui::Icon::Globe, "Browser"), ui::Kind::Ghost)
                         .on_hover_text("Open the page in the built-in browser")
                         .clicked()
                     {
@@ -414,7 +453,7 @@ fn setup_card(ui: &mut egui::Ui, setup: &Setup, status: &str, actions: &mut Vec<
                      what is in the list goes ahead once they are ready.",
                 ));
                 ui.add_space(6.0);
-                if ui::button(ui, "Try again", ui::Kind::Primary).clicked() {
+                if ui::button(ui, (ui::Icon::Retry, "Try again"), ui::Kind::Primary).clicked() {
                     actions.push(Action::RetrySetup);
                 }
             });
@@ -474,7 +513,14 @@ fn history_list(ui: &mut egui::Ui, history: &[HistoryItem], actions: &mut Vec<Ac
             .size(15.0)
             .strong(),
         |ui| {
-            if ui::pill(ui, "Clear history", ui::Kind::Ghost, 13.0).clicked() {
+            if ui::pill(
+                ui,
+                (ui::Icon::Trash, "Clear history"),
+                ui::Kind::Ghost,
+                13.0,
+            )
+            .clicked()
+            {
                 actions.push(Action::AskClearHistory);
             }
             for (n, h) in history.iter().rev().take(30).enumerate() {
@@ -489,10 +535,14 @@ fn history_list(ui: &mut egui::Ui, history: &[HistoryItem], actions: &mut Vec<Ac
                         },
                         |ui| {
                             if !h.path.is_empty() {
-                                if ui::pill(ui, "Open", ui::Kind::Soft, 13.0).clicked() {
+                                if ui::pill(ui, (ui::Icon::Play, "Open"), ui::Kind::Soft, 13.0)
+                                    .clicked()
+                                {
                                     actions.push(Action::Open(PathBuf::from(&h.path)));
                                 }
-                                if ui::pill(ui, "Show", ui::Kind::Ghost, 13.0).clicked() {
+                                if ui::pill(ui, (ui::Icon::Folder, "Show"), ui::Kind::Ghost, 13.0)
+                                    .clicked()
+                                {
                                     actions.push(Action::Reveal(PathBuf::from(&h.path)));
                                 }
                             }
@@ -511,7 +561,7 @@ impl App {
             // Field, Add, browser, settings: added in the order they are read, so the field is the first stop of
             // the Tab key, and it has the focus at start, ready for a paste.
             let gap = ui.spacing().item_spacing.x;
-            let add_w = ui::pill_width(ui, "Add", 15.0);
+            let add_w = ui::pill_width(ui, (ui::Icon::Plus, "Add"), 15.0);
             let field_w =
                 (ui.available_width() - add_w - 2.0 * ui::ICON_BUTTON - 3.0 * gap).max(160.0);
             let r = ui.add_sized(
@@ -534,7 +584,7 @@ impl App {
                 // Enter adds and leaves the field ready for the next link.
                 r.request_focus();
             }
-            let go = ui::pill(ui, "Add", ui::Kind::Primary, 15.0).clicked();
+            let go = ui::pill(ui, (ui::Icon::Plus, "Add"), ui::Kind::Primary, 15.0).clicked();
             if go || enter {
                 actions.push(Action::AddTyped);
             }
@@ -581,10 +631,12 @@ impl App {
                 .show(ui, |ui| {
                     ui.label(muted("Save to"));
                     ui.horizontal(|ui| {
-                        if ui::button(ui, "Change", ui::Kind::Soft).clicked() {
+                        if ui::button(ui, (ui::Icon::Pencil, "Change"), ui::Kind::Soft).clicked() {
                             actions.push(Action::ChangeFolder);
                         }
-                        if ui::button(ui, "Open folder", ui::Kind::Soft).clicked() {
+                        if ui::button(ui, (ui::Icon::Folder, "Open folder"), ui::Kind::Soft)
+                            .clicked()
+                        {
                             actions.push(Action::OpenFolder);
                         }
                         clipped(ui, muted(set.dir.display().to_string()));
@@ -720,7 +772,8 @@ impl App {
             ui::MUTED
         };
         // The line of what is going on fills the room left, set against the button as before.
-        let pill_w = ui::pill_width(ui, &label, 16.0);
+        let face = (ui::Icon::Download, label.as_str());
+        let pill_w = ui::pill_width(ui, face, 16.0);
         let gap = ui.spacing().item_spacing.x;
         let room = (ui.available_width() - pill_w - gap).max(40.0);
         ui.allocate_ui_with_layout(
@@ -730,9 +783,8 @@ impl App {
                 clipped(ui, RichText::new(text).size(13.0).color(color));
             },
         );
-        let download = ui.add_enabled_ui(ready > 0, |ui| {
-            ui::pill(ui, &label, ui::Kind::Primary, 16.0)
-        });
+        let download =
+            ui.add_enabled_ui(ready > 0, |ui| ui::pill(ui, face, ui::Kind::Primary, 16.0));
         if download.inner.clicked() {
             actions.push(Action::StartAll);
         }
@@ -766,7 +818,7 @@ impl App {
                 if ui::button(ui, "Keep history", ui::Kind::Primary).clicked() {
                     answer = Some(false);
                 }
-                if ui::button(ui, "Clear history", ui::Kind::Danger).clicked() {
+                if ui::button(ui, (ui::Icon::Trash, "Clear history"), ui::Kind::Danger).clicked() {
                     answer = Some(true);
                 }
             });

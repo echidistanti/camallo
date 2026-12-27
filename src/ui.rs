@@ -257,14 +257,53 @@ impl Kind {
     }
 }
 
+/// What a button shows: its words, with the icon of what it does before them when there is one. `"OK"` and
+/// `(Icon::Trash, "Clear history")` both make one.
+#[derive(Clone, Copy)]
+pub struct Face<'a> {
+    icon: Option<Icon>,
+    text: &'a str,
+}
+
+impl<'a> From<&'a str> for Face<'a> {
+    fn from(text: &'a str) -> Self {
+        Face { icon: None, text }
+    }
+}
+
+impl<'a> From<(Icon, &'a str)> for Face<'a> {
+    fn from((icon, text): (Icon, &'a str)) -> Self {
+        Face {
+            icon: Some(icon),
+            text,
+        }
+    }
+}
+
+impl Face<'_> {
+    /// The room an icon takes before words of `size`: a little taller than the letters.
+    fn icon_width(size: f32) -> f32 {
+        size
+    }
+
+    /// What the icon and the space after it add to the width of the words.
+    fn lead(&self, size: f32) -> f32 {
+        self.icon
+            .map_or(0.0, |_| Self::icon_width(size) + (size * 0.5).round())
+    }
+}
+
 /// A rounded button. `size` is the text size, so the main action can be bigger.
-pub fn pill(ui: &mut Ui, text: &str, kind: Kind, size: f32) -> Response {
+pub fn pill<'a>(ui: &mut Ui, face: impl Into<Face<'a>>, kind: Kind, size: f32) -> Response {
+    let face: Face = face.into();
+    let text = face.text;
     let (fg, fill, hover, stroke) = kind.colors();
     let galley = ui
         .painter()
         .layout_no_wrap(text.to_owned(), FontId::proportional(size), fg);
     let pad = vec2(size * 0.95, size * 0.5);
-    let (rect, resp) = ui.allocate_exact_size(galley.size() + pad * 2.0, Sense::click());
+    let lead = vec2(face.lead(size), 0.0);
+    let (rect, resp) = ui.allocate_exact_size(galley.size() + lead + pad * 2.0, Sense::click());
     resp.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), text));
     keep_in_view(&resp);
     if ui.is_rect_visible(rect) {
@@ -291,12 +330,17 @@ pub fn pill(ui: &mut Ui, text: &str, kind: Kind, size: f32) -> Response {
             stroke,
             StrokeKind::Inside,
         );
-        let at = rect.center() - galley.size() / 2.0;
+        let at = rect.center() - (galley.size() - lead) / 2.0;
         let text_color = if enabled {
             text_color
         } else {
             text_color.gamma_multiply(0.5)
         };
+        if let Some(icon) = face.icon {
+            let w = Face::icon_width(size);
+            let c = pos2(at.x - lead.x + w / 2.0, rect.center().y);
+            draw_icon_sized(ui.painter(), c, icon, text_color, w / 16.0);
+        }
         ui.painter()
             .galley_with_override_text_color(at, galley, text_color);
     }
@@ -307,19 +351,21 @@ pub fn pill(ui: &mut Ui, text: &str, kind: Kind, size: f32) -> Response {
 }
 
 /// Small button for the usual size of text.
-pub fn button(ui: &mut Ui, text: &str, kind: Kind) -> Response {
-    pill(ui, text, kind, BUTTON_TEXT)
+pub fn button<'a>(ui: &mut Ui, face: impl Into<Face<'a>>, kind: Kind) -> Response {
+    pill(ui, face, kind, BUTTON_TEXT)
 }
 
 /// Text size of `button`.
 pub const BUTTON_TEXT: f32 = 14.0;
 
-/// The width `pill` will take for `text` at `size`, to keep room for it before it is drawn.
-pub fn pill_width(ui: &Ui, text: &str, size: f32) -> f32 {
+/// The width `pill` will take for `face` at `size`, to keep room for it before it is drawn.
+pub fn pill_width<'a>(ui: &Ui, face: impl Into<Face<'a>>, size: f32) -> f32 {
+    let face: Face = face.into();
     ui.painter()
-        .layout_no_wrap(text.to_owned(), FontId::proportional(size), TEXT)
+        .layout_no_wrap(face.text.to_owned(), FontId::proportional(size), TEXT)
         .size()
         .x
+        + face.lead(size)
         + size * 0.95 * 2.0
 }
 
@@ -520,6 +566,13 @@ pub enum Icon {
     Trash,
     Close,
     Globe,
+    Plus,
+    /// Into the list, to be downloaded later.
+    ListPlus,
+    Download,
+    Play,
+    Retry,
+    Pencil,
     Minimize,
     Maximize,
     Restore,
@@ -527,16 +580,21 @@ pub enum Icon {
 
 /// An icon about 16 px wide around `c`, drawn with lines.
 pub fn draw_icon(p: &Painter, c: Pos2, icon: Icon, color: Color32) {
-    let st = |w: f32| Stroke::new(w, color);
-    let at = |x: f32, y: f32| c + vec2(x, y);
+    draw_icon_sized(p, c, icon, color, 1.0);
+}
+
+/// The same `k` times as big. The strokes shrink less than the shape, or next to small text they would fade.
+fn draw_icon_sized(p: &Painter, c: Pos2, icon: Icon, color: Color32, k: f32) {
+    let st = |w: f32| Stroke::new(w * k.sqrt(), color);
+    let at = |x: f32, y: f32| c + vec2(x, y) * k;
     match icon {
-        Icon::Close => cross_lines(p, c, 5.0, st(1.6)),
+        Icon::Close => cross_lines(p, c, 5.0 * k, st(1.6)),
         Icon::Minimize => {
             p.line_segment([at(-5.0, 0.0), at(5.0, 0.0)], st(1.3));
         }
         Icon::Maximize => {
             p.rect_stroke(
-                Rect::from_center_size(c, vec2(10.0, 10.0)),
+                Rect::from_center_size(c, vec2(10.0, 10.0) * k),
                 CornerRadius::ZERO,
                 st(1.3),
                 StrokeKind::Middle,
@@ -544,7 +602,7 @@ pub fn draw_icon(p: &Painter, c: Pos2, icon: Icon, color: Color32) {
         }
         Icon::Restore => {
             p.rect_stroke(
-                Rect::from_center_size(at(-1.0, 1.0), vec2(8.0, 8.0)),
+                Rect::from_center_size(at(-1.0, 1.0), vec2(8.0, 8.0) * k),
                 CornerRadius::ZERO,
                 st(1.3),
                 StrokeKind::Middle,
@@ -555,13 +613,13 @@ pub fn draw_icon(p: &Painter, c: Pos2, icon: Icon, color: Color32) {
             ));
         }
         Icon::Gear => {
-            for k in 0..8 {
-                let a = k as f32 * std::f32::consts::FRAC_PI_4;
-                let d = vec2(a.cos(), a.sin());
+            for n in 0..8 {
+                let a = n as f32 * std::f32::consts::FRAC_PI_4;
+                let d = vec2(a.cos(), a.sin()) * k;
                 p.line_segment([c + d * 5.5, c + d * 8.5], st(2.6));
             }
-            p.circle_stroke(c, 5.5, st(2.0));
-            p.circle_stroke(c, 2.0, st(1.5));
+            p.circle_stroke(c, 5.5 * k, st(2.0));
+            p.circle_stroke(c, 2.0 * k, st(1.5));
         }
         Icon::Folder => {
             p.add(Shape::closed_line(
@@ -588,7 +646,7 @@ pub fn draw_icon(p: &Painter, c: Pos2, icon: Icon, color: Color32) {
             ));
         }
         Icon::Globe => {
-            p.circle_stroke(c, 7.5, st(1.6));
+            p.circle_stroke(c, 7.5 * k, st(1.6));
             p.line_segment([at(-7.5, 0.0), at(7.5, 0.0)], st(1.3));
             let meridian: Vec<Pos2> = (0..24)
                 .map(|i| {
@@ -597,6 +655,62 @@ pub fn draw_icon(p: &Painter, c: Pos2, icon: Icon, color: Color32) {
                 })
                 .collect();
             p.add(Shape::closed_line(meridian, st(1.3)));
+        }
+        Icon::Plus => {
+            p.line_segment([at(-6.5, 0.0), at(6.5, 0.0)], st(1.7));
+            p.line_segment([at(0.0, -6.5), at(0.0, 6.5)], st(1.7));
+        }
+        Icon::ListPlus => {
+            p.line_segment([at(-7.5, -5.5), at(4.0, -5.5)], st(1.7));
+            p.line_segment([at(-7.5, 0.0), at(-0.5, 0.0)], st(1.7));
+            p.line_segment([at(-7.5, 5.5), at(4.0, 5.5)], st(1.7));
+            p.line_segment([at(2.0, 0.0), at(8.0, 0.0)], st(1.7));
+            p.line_segment([at(5.0, -3.0), at(5.0, 3.0)], st(1.7));
+        }
+        Icon::Download => {
+            p.line_segment([at(0.0, -7.5), at(0.0, 2.5)], st(1.7));
+            p.add(Shape::line(
+                vec![at(-4.0, -1.0), at(0.0, 3.0), at(4.0, -1.0)],
+                st(1.7),
+            ));
+            p.add(Shape::line(
+                vec![at(-7.0, 3.0), at(-7.0, 7.0), at(7.0, 7.0), at(7.0, 3.0)],
+                st(1.7),
+            ));
+        }
+        Icon::Play => {
+            p.add(Shape::closed_line(
+                vec![at(-4.5, -7.0), at(7.0, 0.0), at(-4.5, 7.0)],
+                st(1.7),
+            ));
+        }
+        Icon::Retry => {
+            // Clockwise from the right, all the way round to the corner of the arrow.
+            let mut turn: Vec<Pos2> = (0..=28)
+                .map(|i| {
+                    let a = 316.0_f32.to_radians() * i as f32 / 28.0;
+                    at(a.cos() * 6.8, a.sin() * 6.8)
+                })
+                .collect();
+            turn.push(at(6.8, -2.8));
+            p.add(Shape::line(turn, st(1.7)));
+            p.add(Shape::line(
+                vec![at(6.8, -7.0), at(6.8, -2.8), at(2.6, -2.8)],
+                st(1.7),
+            ));
+        }
+        Icon::Pencil => {
+            p.add(Shape::closed_line(
+                vec![
+                    at(-6.6, 6.6),
+                    at(-2.4, 5.7),
+                    at(6.9, -3.7),
+                    at(3.7, -6.9),
+                    at(-5.7, 2.4),
+                ],
+                st(1.7),
+            ));
+            p.line_segment([at(1.6, -4.8), at(4.8, -1.6)], st(1.7));
         }
     }
 }
