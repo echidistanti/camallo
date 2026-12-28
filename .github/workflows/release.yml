@@ -4,8 +4,7 @@ name: Release
 # camallo-<version>-windows-x64.7z attached to the release, and then the setup (see installer.yml). On Linux it
 # builds camallo-<version>-linux-x86_64.AppImage and attaches that too, with the .zsync file that lets
 # AppImage updaters (Gear Lever, AppImageUpdate) find and fetch the next release. On a Mac with Apple Silicon it builds
-# camallo-<version>-macos-arm64.zip, with Camallo.app inside; GitHub's Mac machines are often busy, so that one may
-# arrive later than the others, and "Re-run failed jobs" builds it again if it was cancelled for lack of a machine.
+# camallo-<version>-macos-arm64.zip, with Camallo.app inside, on the Mac mini at home.
 on:
   release:
     types: [published]
@@ -14,12 +13,17 @@ on:
       tag:
         description: "Release tag (e.g. v0.6.3)"
         required: true
+      only_macos:
+        description: "Only the Mac zip, for a release that has the other files"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
 
 jobs:
   build:
+    if: ${{ !inputs.only_macos }}
     runs-on: windows-latest
     env:
       GH_TOKEN: ${{ github.token }}
@@ -47,6 +51,7 @@ jobs:
           gh release upload $env:TAG "camallo-$version-windows-x64.7z" --repo $env:GITHUB_REPOSITORY --clobber
 
   appimage:
+    if: ${{ !inputs.only_macos }}
     # The oldest Ubuntu still offered: an AppImage runs on anything with a glibc at least as new as the one it was built on.
     runs-on: ubuntu-22.04
     env:
@@ -76,25 +81,47 @@ jobs:
           gh release upload "$TAG" "dist/camallo-$version-linux-x86_64.AppImage" "dist/camallo-$version-linux-x86_64.AppImage.zsync" --repo "$GITHUB_REPOSITORY" --clobber
 
   macos:
-    runs-on: macos-latest
+    # The Mac mini at home, registered as a runner of this repository: it has to be on and logged in. The job waits for
+    # it up to a day; after that, "Re-run failed jobs".
+    runs-on: [self-hosted, macOS, ARM64]
     env:
-      GH_TOKEN: ${{ github.token }}
       TAG: ${{ github.event.release.tag_name || inputs.tag }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.release.tag_name || inputs.tag }}
 
+      - name: The Rust of this Mac
+        run: echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
       - uses: dtolnay/rust-toolchain@stable
 
       - name: Build camallo
         run: cargo build --release --locked
 
-      - name: Pack the app and attach it to the release
+      - name: Pack the app
         run: |
           version="${TAG#v}"
           packaging/macos/build-app.sh "$version" target/release/camallo dist
-          gh release upload "$TAG" "dist/camallo-$version-macos-arm64.zip" --repo "$GITHUB_REPOSITORY" --clobber
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/*.zip
+          retention-days: 7
+
+  # From one of GitHub's Linux machines, which have the gh tool; the Mac needs nothing more than the build.
+  macos-attach:
+    needs: macos
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos
+      - run: gh release upload "$TAG" ./*.zip --clobber --repo "$GITHUB_REPOSITORY"
 
   installer:
     needs: build
