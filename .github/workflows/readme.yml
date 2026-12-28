@@ -1,0 +1,63 @@
+name: README links
+
+# Moves the download links of README.md to the latest release. It runs when a release is published and again when the
+# "Release" workflow ends, because some files are attached later.
+# Until every linked file is attached, the README keeps the links of the previous version.
+
+on:
+  release:
+    types: [published]
+  workflow_run:
+    workflows: ["Release"]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: readme-links
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - name: Update the links
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$RUNNER_TEMP/release.json"
+          python3 - "$RUNNER_TEMP/release.json" <<'EOF'
+          import json, re, sys
+          release = json.load(open(sys.argv[1], encoding="utf-8"))
+          new = release["tag_name"].removeprefix("v")
+          text = open("README.md", encoding="utf-8", newline="").read()
+          found = re.search(r"releases/download/v(\d+(?:\.\d+)+)/", text)
+          if not found or not re.fullmatch(r"\d+(\.\d+)+", new):
+              sys.exit("No version found in the README or in the tag of the release.")
+          old = found[1]
+          if old == new:
+              sys.exit(print(f"The README is already at {new}."))
+          # Only the download table, the version badge and the "v=" of the macOS commands.
+          places = re.compile(r"releases/download/v|^\| \| \S+ [\d.]+ \|$|^v=|img\.shields\.io/badge/version")
+          version = re.compile(rf"(?<![\d.]){re.escape(old)}(?!\d|\.\d)")
+          text = "".join(
+              version.sub(new, line) if places.search(line.rstrip("\r\n")) else line
+              for line in text.splitlines(keepends=True)
+          )
+          linked = set(re.findall(rf"releases/download/v{re.escape(new)}/([^)\s\"]+)", text))
+          missing = linked - {asset["name"] for asset in release["assets"]}
+          if missing:
+              sys.exit(print(f"::notice::Not attached to {new} yet, README unchanged: {', '.join(sorted(missing))}"))
+          open("README.md", "w", encoding="utf-8", newline="").write(text)
+          print(f"README moved from {old} to {new}.")
+          EOF
+          git diff --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "README: links to the latest release [skip ci]"
+          git pull --rebase
+          git push
