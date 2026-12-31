@@ -80,23 +80,11 @@ jobs:
           path: dist/*.AppImage
           retention-days: 7
 
-  # Apple Silicon. The app is packed and started, with no screenshot: it would show the screen of whoever uses the Mac.
+  # Apple Silicon. The app is packed and started.
   macos:
-    # The Mac mini at home. Never for a pull request from a fork: it would run a stranger's code there.
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
-    runs-on: [self-hosted, macOS, ARM64]
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - name: The Rust of this Mac, and a home of its own for the run
-        # What the tests and the app write must not reach the settings of who uses this Mac.
-        run: |
-          mkdir -p "$RUNNER_TEMP/home"
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-          {
-            echo "CARGO_HOME=$HOME/.cargo"
-            echo "RUSTUP_HOME=$HOME/.rustup"
-            echo "HOME=$RUNNER_TEMP/home"
-          } >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
       - name: Test
         run: cargo test --locked

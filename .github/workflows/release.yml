@@ -4,7 +4,7 @@ name: Release
 # camallo-<version>-windows-x64.7z attached to the release, and then the setup (see installer.yml). On Linux it
 # builds camallo-<version>-linux-x86_64.AppImage and attaches that too, with the .zsync file that lets
 # AppImage updaters (Gear Lever, AppImageUpdate) find and fetch the next release. On a Mac with Apple Silicon it builds
-# camallo-<version>-macos-arm64.zip, with Camallo.app inside, on the Mac mini at home.
+# camallo-<version>-macos-arm64.zip, with Camallo.app inside.
 on:
   release:
     types: [published]
@@ -81,18 +81,13 @@ jobs:
           gh release upload "$TAG" "dist/camallo-$version-linux-x86_64.AppImage" "dist/camallo-$version-linux-x86_64.AppImage.zsync" --repo "$GITHUB_REPOSITORY" --clobber
 
   macos:
-    # The Mac mini at home, registered as a runner of this repository: it has to be on and logged in. The job waits for
-    # it up to a day; after that, "Re-run failed jobs".
-    runs-on: [self-hosted, macOS, ARM64]
+    runs-on: macos-latest
     env:
       TAG: ${{ github.event.release.tag_name || inputs.tag }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.release.tag_name || inputs.tag }}
-
-      - name: The Rust of this Mac
-        run: echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
       - uses: dtolnay/rust-toolchain@stable
 
