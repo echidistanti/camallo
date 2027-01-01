@@ -1,5 +1,6 @@
 // User choices that survive a restart, and the list of finished downloads.
 use crate::deps;
+use crate::look::{Accent, Mode};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -79,6 +80,9 @@ pub struct Settings {
     pub subdir: String,
     /// Start each video as soon as yt-dlp has read it, without waiting for Download.
     pub auto_start: bool,
+    /// Light, dark or as the system.
+    pub mode: Mode,
+    pub accent: Accent,
 }
 
 impl Default for Settings {
@@ -93,6 +97,8 @@ impl Default for Settings {
                 .join("Camallo"),
             subdir: String::new(),
             auto_start: false,
+            mode: Mode::default(),
+            accent: Accent::default(),
         }
     }
 }
@@ -128,6 +134,10 @@ impl Settings {
     }
 
     pub fn save(&self) {
+        // The tests leave alone what the user of this computer has chosen.
+        if cfg!(test) {
+            return;
+        }
         let _ = std::fs::create_dir_all(deps::data_dir());
         if let Ok(t) = serde_json::to_string_pretty(self) {
             let _ = std::fs::write(settings_file(), t);
@@ -201,6 +211,9 @@ pub fn load_history() -> Vec<HistoryItem> {
 }
 
 pub fn save_history(h: &[HistoryItem]) {
+    if cfg!(test) {
+        return;
+    }
     let _ = std::fs::create_dir_all(deps::data_dir());
     let start = h.len().saturating_sub(HISTORY_MAX);
     if let Ok(t) = serde_json::to_string(&h[start..]) {
@@ -265,6 +278,8 @@ mod tests {
         assert_eq!(s.quality, Quality::P720);
         assert_eq!(s.parallel, 3);
         assert_eq!(s.container, Container::Mp4);
+        // Settings written before there was a choice of the look.
+        assert_eq!((s.mode, s.accent), (Mode::System, Accent::Violet));
         let t = serde_json::to_string(&s).unwrap();
         let back: Settings = serde_json::from_str(&t).unwrap();
         assert_eq!(back.quality, Quality::P720);
