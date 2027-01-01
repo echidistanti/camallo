@@ -32,8 +32,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - name: Libraries of the browser window
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev
+      - name: Libraries of the two windows
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libfontconfig-dev
       - name: Test
         run: cargo test --locked
 
@@ -46,7 +48,7 @@ jobs:
       - name: Libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev xvfb libgl1-mesa-dri libegl1 libxkbcommon-x11-0 ffmpeg python3 zsync
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libfontconfig-dev ffmpeg python3 zsync
       - name: Build
         run: cargo build --release --locked
       - name: Pack the AppImage
@@ -58,8 +60,10 @@ jobs:
           ldd dist/squashfs-root/usr/bin/camallo
           ! ldd dist/squashfs-root/usr/bin/camallo | grep -Ei 'webkit|gtk'
       - name: Start it
-        # A window needs a display and a GL driver; the program is still running after 15 seconds if it came up.
+        # A window needs a display and a driver for Vulkan or OpenGL, here ones that need no graphics card; the program is
+        # still running after 15 seconds if it came up.
         run: |
+          sudo apt-get install -y xvfb libgl1-mesa-dri libegl1 mesa-vulkan-drivers
           export APPIMAGE_EXTRACT_AND_RUN=1 HOME="$RUNNER_TEMP/home" XDG_DATA_HOME="$RUNNER_TEMP/home/data"
           mkdir -p "$HOME"
           code=0

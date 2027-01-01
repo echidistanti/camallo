@@ -1,13 +1,14 @@
 //! Small pictures for the list: fetched from the address yt-dlp gave, cut to 16:9 and shrunk.
-use eframe::egui::ColorImage;
-use image::{DynamicImage, GenericImageView};
+use gpui_kit::RenderImage;
+use image::{DynamicImage, Frame, GenericImageView, RgbaImage};
+use std::sync::Arc;
 use std::time::Duration;
 
 /// Widest picture kept; the list shows them much smaller.
 const WIDTH: u32 = 256;
 const MAX_BYTES: u64 = 6 * 1024 * 1024;
 
-pub fn fetch(url: &str) -> Option<ColorImage> {
+pub fn fetch(url: &str) -> Option<RgbaImage> {
     let cfg = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(12)))
         .build();
@@ -27,7 +28,7 @@ pub fn fetch(url: &str) -> Option<ColorImage> {
 }
 
 /// JPEG, PNG or WebP bytes as a picture of at most WIDTH pixels, 16:9.
-pub fn decode(bytes: &[u8]) -> Option<ColorImage> {
+pub fn decode(bytes: &[u8]) -> Option<RgbaImage> {
     let img = crop_16_9(image::load_from_memory(bytes).ok()?);
     // Never enlarge: a small picture stays small.
     let img = if img.width() > WIDTH {
@@ -35,11 +36,15 @@ pub fn decode(bytes: &[u8]) -> Option<ColorImage> {
     } else {
         img
     };
-    let (w, h) = img.dimensions();
-    Some(ColorImage::from_rgba_unmultiplied(
-        [w as usize, h as usize],
-        img.to_rgba8().as_raw(),
-    ))
+    Some(img.to_rgba8())
+}
+
+/// The picture as the window takes it, which wants blue first.
+pub fn shown(mut img: RgbaImage) -> Arc<RenderImage> {
+    for pixel in img.pixels_mut() {
+        pixel.0.swap(0, 2);
+    }
+    Arc::new(RenderImage::new(vec![Frame::new(img)]))
 }
 
 /// Many sites give 4:3 pictures with black bars; cutting to 16:9 removes them.
@@ -77,16 +82,16 @@ mod tests {
             let img =
                 decode(&encoded(480, 360, f)).unwrap_or_else(|| panic!("{f:?} did not decode"));
             assert_eq!(
-                img.size,
-                [256, 144],
+                img.dimensions(),
+                (256, 144),
                 "{f:?}: 4:3 bars are cut, then shrunk to the width"
             );
         }
         assert_eq!(
             decode(&encoded(1920, 1080, ImageFormat::Jpeg))
                 .unwrap()
-                .size,
-            [256, 144]
+                .dimensions(),
+            (256, 144)
         );
     }
 
@@ -94,12 +99,16 @@ mod tests {
     fn small_and_wide_pictures_are_handled() {
         // Already smaller than the limit: not enlarged. Wider than 16:9: the sides are cut.
         assert_eq!(
-            decode(&encoded(160, 90, ImageFormat::Png)).unwrap().size,
-            [160, 90]
+            decode(&encoded(160, 90, ImageFormat::Png))
+                .unwrap()
+                .dimensions(),
+            (160, 90)
         );
         assert_eq!(
-            decode(&encoded(400, 100, ImageFormat::Png)).unwrap().size,
-            [177, 100]
+            decode(&encoded(400, 100, ImageFormat::Png))
+                .unwrap()
+                .dimensions(),
+            (177, 100)
         );
         assert!(decode(&encoded(1, 1, ImageFormat::Png)).is_some());
     }

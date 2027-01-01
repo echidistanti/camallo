@@ -1,6 +1,6 @@
 [package]
 name = "camallo"
-version = "0.9.1"
+version = "0.10.0"
 edition = "2024"
 description = "Video downloader for Windows, Linux and macOS: paste a link or let the built-in browser find the video. yt-dlp and ffmpeg do the work."
 license = "MIT"
@@ -8,7 +8,10 @@ repository = "https://github.com/echidistanti/camallo"
 
 [dependencies]
 dirs = "7.0.0"
-eframe = "0.37.0"
+# The channel the threads talk to the window through.
+futures = "0.3"
+# The window: GPUI, the controls of GPUI Component and their icons.
+gpui-kit = "1.1.0"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 rfd = "0.18.0"
 serde = { version = "1", features = ["derive"] }
@@ -42,6 +45,10 @@ wry = "0.57.2"
 # To hear the network responses of the built-in browser (WKWebView); the same versions wry already uses.
 objc2 = "0.6.5"
 objc2-foundation = "0.3.2"
+
+[dev-dependencies]
+# The tests that drive the window without a screen.
+gpui-kit = { version = "1.1.0", features = ["test-support"] }
 
 [profile.release]
 opt-level = "s"

@@ -6,7 +6,11 @@ use crate::job::{self, Cand, Ctl, Job, Opts, State};
 use crate::probe::{self, Info};
 use crate::settings::{self, HistoryItem, MAX_PARALLEL, Settings};
 use crate::thumbs;
-use eframe::egui;
+use futures::StreamExt as _;
+use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::prelude::*;
+use gpui_kit::{Context, Entity, FocusHandle, RenderImage, ScrollHandle, Subscription, Window};
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -73,6 +77,34 @@ impl Fetch {
     }
 }
 
+/// What the threads have to tell the window.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Call {
+    /// Something changed: draw again.
+    Draw,
+    /// Get the user to look at the window.
+    Look,
+}
+
+/// How the threads reach the window. Nothing happens when there is no window to hear it.
+#[derive(Clone)]
+pub struct Bell(UnboundedSender<Call>);
+
+impl Bell {
+    fn new() -> (Bell, UnboundedReceiver<Call>) {
+        let (tx, rx) = unbounded();
+        (Bell(tx), rx)
+    }
+
+    fn draw(&self) {
+        let _ = self.0.unbounded_send(Call::Draw);
+    }
+
+    fn look(&self) {
+        let _ = self.0.unbounded_send(Call::Look);
+    }
+}
+
 struct Shared {
     jobs: Vec<Job>,
     found: Vec<Found>,
@@ -96,7 +128,7 @@ struct Shared {
     /// Pictures waiting to be fetched.
     thumbq: VecDeque<String>,
     /// Every picture asked for; None while it loads or when it could not be had.
-    thumbs: HashMap<String, Option<egui::TextureHandle>>,
+    thumbs: HashMap<String, Option<Arc<RenderImage>>>,
     batches: u64,
 }
 
@@ -123,12 +155,10 @@ impl Shared {
     }
 
     /// First sign of a video on this page: flash the window so the new button gets noticed.
-    fn arm(&mut self, ctx: &egui::Context) {
+    fn arm(&mut self, bell: &Bell) {
         if !self.armed {
             self.armed = true;
-            ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(
-                egui::UserAttentionType::Informational,
-            ));
+            bell.look();
         }
     }
 
@@ -137,15 +167,24 @@ impl Shared {
         self.batches
     }
 
-    /// Forgets the pictures of cards that were removed, so a long session does not keep them all.
-    fn prune_thumbs(&mut self) {
+    /// Forgets the pictures of cards that were removed, so a long session does not keep them all. Gives them back, for
+    /// the window to forget them too.
+    fn prune_thumbs(&mut self) -> Vec<Arc<RenderImage>> {
         let wanted: std::collections::HashSet<&str> = self
             .jobs
             .iter()
             .filter(|j| !j.hidden)
             .filter_map(|j| j.thumb.as_deref())
             .collect();
-        self.thumbs.retain(|k, _| wanted.contains(k.as_str()));
+        let mut gone = vec![];
+        self.thumbs.retain(|k, picture| {
+            let keep = wanted.contains(k.as_str());
+            if !keep {
+                gone.extend(picture.take());
+            }
+            keep
+        });
+        gone
     }
 
     fn want_thumb(&mut self, url: &str) {
@@ -288,6 +327,17 @@ fn retry(s: &mut Shared, i: usize) {
     }
 }
 
+/// Takes off the list what is over: done, cancelled, or shown in red because the download or the reading failed. What
+/// waits, is being read or is being downloaded stays.
+fn clear_over(jobs: &mut [Job]) {
+    for j in jobs.iter_mut() {
+        j.hidden |= matches!(
+            j.state,
+            State::Done | State::Cancelled | State::Failed(_) | State::NoInfo(_)
+        );
+    }
+}
+
 /// What yt-dlp found out about a card that was being read.
 fn apply_fetched(s: &mut Shared, i: usize, r: Result<Fetched, String>) {
     // The card may have been removed while yt-dlp was working.
@@ -350,7 +400,7 @@ fn apply_fetched(s: &mut Shared, i: usize, r: Result<Fetched, String>) {
 }
 
 /// One of FETCHERS threads: reads addresses and the videos of lists.
-fn fetcher(sy: Sy, ctx: egui::Context) {
+fn fetcher(sy: Sy, bell: Bell) {
     let (m, cv) = &*sy;
     loop {
         let (task, cand, deps) = {
@@ -376,12 +426,12 @@ fn fetcher(sy: Sy, ctx: egui::Context) {
         };
         apply_fetched(&mut lock(m), task.index(), r);
         cv.notify_all(); // a video that starts by itself needs a worker
-        ctx.request_repaint();
+        bell.draw();
     }
 }
 
 /// One of THUMBERS threads: pictures for the cards.
-fn thumber(sy: Sy, ctx: egui::Context) {
+fn thumber(sy: Sy, bell: Bell) {
     let (m, cv) = &*sy;
     loop {
         let url = {
@@ -395,12 +445,12 @@ fn thumber(sy: Sy, ctx: egui::Context) {
             u
         };
         if let Some(img) = thumbs::fetch(&url) {
-            let tex = ctx.load_texture(url.clone(), img, egui::TextureOptions::LINEAR);
+            let picture = thumbs::shown(img);
             // Only if some card still wants it: the cards may have been removed meanwhile.
             if let Some(slot) = lock(m).thumbs.get_mut(&url) {
-                *slot = Some(tex);
+                *slot = Some(picture);
             }
-            ctx.request_repaint();
+            bell.draw();
         }
     }
 }
@@ -412,11 +462,11 @@ const SETUP_FAILED: &str = "setup failed: ";
 const UPDATE_WAIT: Duration = Duration::from_secs(8);
 
 /// Gets yt-dlp and ffmpeg ready, then lets the workers start.
-fn setup(sy: Sy, ctx: egui::Context) {
+fn setup(sy: Sy, bell: Bell) {
     let (m, cv) = &*sy;
     let say = |t: &str| {
         lock(m).status = t.into();
-        ctx.request_repaint();
+        bell.draw();
     };
     let r = deps::ensure(&mut |s| say(s));
     if let Ok(d) = &r {
@@ -425,11 +475,11 @@ fn setup(sy: Sy, ctx: egui::Context) {
             // own file. On a slow connection the wait ends after UPDATE_WAIT and the update goes on without it.
             say("Checking yt-dlp…");
             let (tx, rx) = std::sync::mpsc::channel();
-            let (yt, sy2, ctx2) = (d.yt.clone(), sy.clone(), ctx.clone());
+            let (yt, sy2, bell2) = (d.yt.clone(), sy.clone(), bell.clone());
             std::thread::spawn(move || {
                 let line = deps::update(&yt).line();
                 lock(&sy2.0).ytdlp = line;
-                ctx2.request_repaint();
+                bell2.draw();
                 let _ = tx.send(());
             });
             if rx.recv_timeout(UPDATE_WAIT).is_err() {
@@ -466,11 +516,11 @@ fn setup(sy: Sy, ctx: egui::Context) {
         }
     }
     cv.notify_all();
-    ctx.request_repaint();
+    bell.draw();
 }
 
 /// One of up to MAX_PARALLEL threads; the settings decide how many may run at once.
-fn worker(sy: Sy, ctx: egui::Context) {
+fn worker(sy: Sy, bell: Bell) {
     let (m, cv) = &*sy;
     loop {
         let (i, job, deps) = {
@@ -490,14 +540,14 @@ fn worker(sy: Sy, ctx: egui::Context) {
             g.jobs[i].state = State::Running(0.0);
             (i, g.jobs[i].clone(), g.deps.clone().unwrap())
         };
-        ctx.request_repaint();
+        bell.draw();
         let r = match deps {
             Err(e) => Err(format!("{SETUP_FAILED}{e}")),
             Ok((yt, bin)) => {
                 let _ = std::fs::create_dir_all(&job.dir);
                 job::run_chain(&yt, &job, &bin, |p| {
                     lock(m).jobs[i].state = State::Running(p);
-                    ctx.request_repaint();
+                    bell.draw();
                 })
             }
         };
@@ -535,7 +585,7 @@ fn worker(sy: Sy, ctx: egui::Context) {
         }
         cv.notify_all();
         drop(g);
-        ctx.request_repaint();
+        bell.draw();
     }
 }
 
@@ -573,7 +623,7 @@ fn rank(k: Kind) -> u8 {
 
 /// Follows the browser program: feeds what it prints to the list, and when it ends soon after the start and
 /// badly, tells the user why. The returned handle lets the window stop it.
-fn supervise(mut child: Child, sy: Sy, ctx: egui::Context) -> Arc<Mutex<Child>> {
+fn supervise(mut child: Child, sy: Sy, bell: Bell) -> Arc<Mutex<Child>> {
     let out = child.stdout.take().unwrap();
     let err = child.stderr.take().unwrap();
     let child = Arc::new(Mutex::new(child));
@@ -589,7 +639,7 @@ fn supervise(mut child: Child, sy: Sy, ctx: egui::Context) -> Arc<Mutex<Child>> 
         });
         for line in BufReader::new(out).lines().map_while(Result::ok) {
             if let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) {
-                on_browser_line(&sy, &ctx, &v);
+                on_browser_line(&sy, &bell, &v);
             }
         }
         // The browser closed its output: it is over. If that came soon after the start, and badly, say why.
@@ -602,20 +652,20 @@ fn supervise(mut child: Child, sy: Sy, ctx: egui::Context) -> Arc<Mutex<Child>> 
         let said = said.join().unwrap_or_default();
         let soon = at.elapsed() < Duration::from_secs(10);
         if let Some(m) = browser::failure(code, &said).filter(|_| soon) {
-            notify(&sy, &ctx, m);
+            notify(&sy, &bell, m);
         }
     });
     child
 }
 
 /// Shows `text` at the top of the list until the user dismisses it.
-fn notify(sy: &Sy, ctx: &egui::Context, text: String) {
+fn notify(sy: &Sy, bell: &Bell, text: String) {
     lock(&sy.0).notice = Some(text);
-    ctx.request_repaint();
+    bell.draw();
 }
 
 /// A line the browser process printed.
-fn on_browser_line(sy: &Sy, ctx: &egui::Context, v: &serde_json::Value) {
+fn on_browser_line(sy: &Sy, bell: &Bell, v: &serde_json::Value) {
     let text = |k: &str| v[k].as_str().unwrap_or_default().to_string();
     let opt =
         |c: &serde_json::Value, k: &str| c[k].as_str().filter(|x| !x.is_empty()).map(String::from);
@@ -662,7 +712,7 @@ fn on_browser_line(sy: &Sy, ctx: &egui::Context, v: &serde_json::Value) {
                     s.jobs[i].manual = true;
                     drop(s);
                     sy.1.notify_all();
-                    ctx.request_repaint();
+                    bell.draw();
                 }
             }
         }
@@ -677,11 +727,11 @@ fn on_browser_line(sy: &Sy, ctx: &egui::Context, v: &serde_json::Value) {
             {
                 f.title = new.clone();
             }
-            ctx.request_repaint();
+            bell.draw();
         }
         Some("play") => {
-            lock(&sy.0).arm(ctx);
-            ctx.request_repaint();
+            lock(&sy.0).arm(bell);
+            bell.draw();
         }
         Some(k @ ("page" | "media")) => {
             let page = k == "page";
@@ -698,7 +748,7 @@ fn on_browser_line(sy: &Sy, ctx: &egui::Context, v: &serde_json::Value) {
             } else if s.found.iter().any(|x| x.url == url) || s.found.len() >= MAX_FOUND {
                 return;
             } else {
-                s.arm(ctx);
+                s.arm(bell);
             }
             let kind = if page {
                 Kind::Page
@@ -721,21 +771,21 @@ fn on_browser_line(sy: &Sy, ctx: &egui::Context, v: &serde_json::Value) {
             });
             s.found.sort_by_key(|f| rank(f.kind)); // stable: arrival order breaks ties
             drop(s);
-            ctx.request_repaint();
+            bell.draw();
             let slot = if kind == Kind::File && size.is_none() {
                 HeadSlot::take()
             } else {
                 None
             };
             if let Some(slot) = slot {
-                let (sy, ctx, ua) = (sy.clone(), ctx.clone(), text("ua"));
+                let (sy, bell, ua) = (sy.clone(), bell.clone(), text("ua"));
                 std::thread::spawn(move || {
                     let _slot = slot;
                     if let Some(n) = head_size(&url, &referer, &ua) {
                         if let Some(f) = lock(&sy.0).found.iter_mut().find(|f| f.url == url) {
                             f.size = Some(n);
                         }
-                        ctx.request_repaint();
+                        bell.draw();
                     }
                 });
             }
@@ -746,7 +796,7 @@ fn on_browser_line(sy: &Sy, ctx: &egui::Context, v: &serde_json::Value) {
 
 /// Fills the window with made-up videos in every state, to look at the layout. Debug builds only.
 #[cfg(debug_assertions)]
-fn demo(sy: &Sy, ctx: &egui::Context, mode: &str) {
+fn demo(sy: &Sy, mode: &str) {
     let mut s = lock(&sy.0);
     s.status = "Ready".into();
     s.ytdlp = "yt-dlp 2026.11.20, up to date".into();
@@ -778,12 +828,8 @@ fn demo(sy: &Sy, ctx: &egui::Context, mode: &str) {
             }
         }
         let key = format!("demo:{n}");
-        let tex = ctx.load_texture(
-            key.clone(),
-            egui::ColorImage::from_rgba_unmultiplied([w, h], &px),
-            egui::TextureOptions::LINEAR,
-        );
-        s.thumbs.insert(key.clone(), Some(tex));
+        let img = image::RgbaImage::from_raw(w as u32, h as u32, px).unwrap();
+        s.thumbs.insert(key.clone(), Some(thumbs::shown(img)));
         key
     };
     let dir = s.set.out_dir();
@@ -990,7 +1036,8 @@ pub enum Action {
     Retry(usize),
     Cancel(usize),
     Hide(usize),
-    ClearFinished,
+    /// Everything that is over off the list, whether it went well or not.
+    ClearOver,
     Browser(String),
     Open(PathBuf),
     Reveal(PathBuf),
@@ -998,6 +1045,8 @@ pub enum Action {
     ChangeFolder,
     /// Ask before the history is cleared.
     AskClearHistory,
+    /// No, it stays.
+    KeepHistory,
     ClearHistory,
     /// Try again to get yt-dlp and ffmpeg after it failed.
     RetrySetup,
@@ -1025,13 +1074,17 @@ pub struct Snapshot {
     pub set: Settings,
     pub armed: bool,
     pub page_title: String,
-    pub thumbs: HashMap<String, egui::TextureHandle>,
+    pub thumbs: HashMap<String, Arc<RenderImage>>,
 }
 
-pub struct App {
+/// The window: what the threads share, and what only the window needs.
+pub struct Camallo {
     sy: Sy,
-    ctx: egui::Context,
-    pub input: String,
+    bell: Bell,
+    /// The address field.
+    pub input: Entity<InputState>,
+    /// The field of the subfolder, in the settings.
+    pub subdir: Entity<InputState>,
     /// The last Add was refused because the text is not a link.
     pub bad_input: bool,
     /// The browser program; shared with the thread that reads what it prints.
@@ -1039,19 +1092,26 @@ pub struct App {
     pub show_settings: bool,
     /// "Clear history" was pressed and waits for an answer.
     pub confirm_clear: bool,
-    /// The address field has been given the focus once, at start.
-    pub focused_once: bool,
-    /// Height of the bottom bar's controls, as last drawn: the bar is sized before they are added.
-    pub toolbar_h: f32,
+    /// The addresses under "Video detected" are open, and so is the history.
+    pub show_found: bool,
+    pub show_history: bool,
+    /// Has the keyboard while no control does.
+    pub focus: FocusHandle,
+    /// Has the keyboard while the question is open, and keeps Tab inside it.
+    pub question: FocusHandle,
+    pub scroll: ScrollHandle,
+    /// What the list was made of when it was drawn last.
+    pub drawn: Option<crate::view::Shape>,
+    _subscriptions: Vec<Subscription>,
 }
 
-impl App {
-    pub fn new(ctx: egui::Context) -> Self {
-        let set = Settings::load();
+impl Camallo {
+    pub fn new(set: Settings, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let sy: Sy = Arc::new((
             Mutex::new(Shared::new(set, settings::load_history())),
             Condvar::new(),
         ));
+        let (bell, calls) = Bell::new();
         // The made-up window of a demo does without the real yt-dlp and ffmpeg, so what it shows stays put.
         #[cfg(debug_assertions)]
         let demo_mode = std::env::var("CAMALLO_DEMO").ok();
@@ -1059,41 +1119,156 @@ impl App {
         let demo_mode: Option<String> = None;
         #[cfg(debug_assertions)]
         if let Some(mode) = &demo_mode {
-            demo(&sy, &ctx, mode);
+            demo(&sy, mode);
         }
         if demo_mode.is_none() {
-            let (s1, c1) = (sy.clone(), ctx.clone());
+            let (s1, c1) = (sy.clone(), bell.clone());
             std::thread::spawn(move || setup(s1, c1));
         }
         for _ in 0..MAX_PARALLEL {
-            let (s2, c2) = (sy.clone(), ctx.clone());
+            let (s2, c2) = (sy.clone(), bell.clone());
             std::thread::spawn(move || worker(s2, c2));
         }
         for _ in 0..FETCHERS {
-            let (s2, c2) = (sy.clone(), ctx.clone());
+            let (s2, c2) = (sy.clone(), bell.clone());
             std::thread::spawn(move || fetcher(s2, c2));
         }
         for _ in 0..THUMBERS {
-            let (s2, c2) = (sy.clone(), ctx.clone());
+            let (s2, c2) = (sy.clone(), bell.clone());
             std::thread::spawn(move || thumber(s2, c2));
         }
+        let mut app = Self::over(sy, bell, calls, window, cx);
+        match demo_mode.as_deref() {
+            Some("settings") => app.show_settings = true,
+            Some("question") => app.confirm_clear = true,
+            _ => {}
+        }
+        app
+    }
+
+    /// The window over a state, whoever fills it.
+    fn over(
+        sy: Sy,
+        bell: Bell,
+        mut calls: UnboundedReceiver<Call>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder("Paste the link of a video or a playlist")
+        });
+        let sub = lock(&sy.0).set.subdir.clone();
+        let subdir = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("optional")
+                .default_value(sub)
+        });
+        let subscriptions = vec![
+            cx.subscribe_in(&input, window, |app, _, e: &InputEvent, window, cx| {
+                match e {
+                    InputEvent::Change => {
+                        app.bad_input = false;
+                        cx.notify();
+                    }
+                    // Enter adds and leaves the field ready for the next link.
+                    InputEvent::PressEnter { .. } => app.act(Action::AddTyped, window, cx),
+                    _ => {}
+                }
+            }),
+            cx.subscribe_in(&subdir, window, |app, from, e: &InputEvent, window, cx| {
+                if matches!(e, InputEvent::Change) {
+                    let text = from.read(cx).value().to_string();
+                    app.change(|set| set.subdir = text, window, cx);
+                }
+            }),
+            cx.observe_window_appearance(window, |app, _, cx| app.dress(cx)),
+            // Whatever ends the program: the system closing the session or the Dock, with the window still there, or
+            // the window going away. `leaving` does its work once.
+            cx.on_app_quit(|app, _| {
+                app.leaving();
+                async {}
+            }),
+            cx.on_release(|app, _| app.leaving()),
+            // What had the keyboard is gone from the window, as a card that was removed.
+            cx.on_focus_lost(window, |app, window, cx| app.take_keyboard(window, cx)),
+        ];
+        // Ready for a paste.
+        input.update(cx, |field, cx| field.focus(window, cx));
+        cx.spawn_in(window, async move |this, cx| {
+            while let Some(first) = calls.next().await {
+                // Whatever else has come in the meantime goes with it, so a burst of news costs one drawing.
+                let mut look = first == Call::Look;
+                while let Ok(more) = calls.try_recv() {
+                    look |= more == Call::Look;
+                }
+                let open = cx.update(|window, cx| {
+                    if look {
+                        window.request_attention();
+                    }
+                    this.update(cx, |_, cx| cx.notify())
+                });
+                if !matches!(open, Ok(Ok(()))) {
+                    break;
+                }
+            }
+        })
+        .detach();
         Self {
             sy,
-            ctx,
-            input: String::new(),
+            bell,
+            input,
+            subdir,
             bad_input: false,
             browser: None,
             show_settings: false,
             confirm_clear: false,
-            focused_once: false,
-            toolbar_h: 36.0,
+            show_found: false,
+            show_history: false,
+            focus: cx.focus_handle(),
+            question: cx.focus_handle(),
+            scroll: ScrollHandle::new(),
+            drawn: None,
+            _subscriptions: subscriptions,
         }
     }
 
-    pub fn snapshot(&self) -> Snapshot {
+    /// Puts the colours on: after a choice, or when the system changes its appearance.
+    fn dress(&self, cx: &mut Context<Self>) {
+        let (mode, accent) = {
+            let s = lock(&self.sy.0);
+            (s.set.mode, s.set.accent)
+        };
+        crate::skin::apply(mode, accent, 1.0, cx);
+        cx.notify();
+    }
+
+    /// Changes one of the settings.
+    pub fn change(
+        &mut self,
+        edit: impl FnOnce(&mut Settings),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut set = lock(&self.sy.0).set.clone();
+        edit(&mut set);
+        self.act(Action::Settings(set), window, cx);
+    }
+
+    /// Takes the keyboard back from whatever control has it: for the question when it is open, or for the window.
+    pub fn take_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let to = if self.confirm_clear {
+            &self.question
+        } else {
+            &self.focus
+        };
+        to.clone().focus(window, cx);
+    }
+
+    /// The state as it is now, with the pictures no card shows any more: the window has to forget them.
+    pub fn snapshot(&self) -> (Snapshot, Vec<Arc<RenderImage>>) {
         let mut s = lock(&self.sy.0);
-        s.prune_thumbs();
-        Snapshot {
+        let gone = s.prune_thumbs();
+        let now = Snapshot {
             setup: match &s.deps {
                 None => Setup::Working,
                 Some(Err(e)) => Setup::Failed(e.clone()),
@@ -1113,7 +1288,8 @@ impl App {
                 .iter()
                 .filter_map(|(k, v)| Some((k.clone(), v.clone()?)))
                 .collect(),
-        }
+        };
+        (now, gone)
     }
 
     fn open_browser(&mut self, url: String) {
@@ -1133,24 +1309,32 @@ impl App {
             Err(e) => {
                 notify(
                     &self.sy,
-                    &self.ctx,
+                    &self.bell,
                     format!("The built-in browser could not start: {e}"),
                 );
                 return;
             }
         };
-        self.browser = Some(supervise(child, self.sy.clone(), self.ctx.clone()));
+        self.browser = Some(supervise(child, self.sy.clone(), self.bell.clone()));
     }
 
-    pub fn handle(&mut self, a: Action) {
-        let (m, cv) = &*self.sy;
+    pub fn act(&mut self, a: Action, window: &mut Window, cx: &mut Context<Self>) {
+        self.handle(a, window, cx);
+        cx.notify();
+    }
+
+    fn handle(&mut self, a: Action, window: &mut Window, cx: &mut Context<Self>) {
+        let sy = self.sy.clone();
+        let (m, cv) = &*sy;
         match a {
             Action::AddTyped => {
-                if add_typed(&self.sy, &self.input) {
-                    self.input.clear();
+                let typed = self.input.read(cx).value().to_string();
+                if add_typed(&sy, &typed) {
+                    self.input
+                        .update(cx, |field, cx| field.set_value("", window, cx));
                     self.bad_input = false;
                 } else {
-                    self.bad_input = !self.input.trim().is_empty();
+                    self.bad_input = !typed.trim().is_empty();
                 }
             }
             Action::AddCand(c) => {
@@ -1219,15 +1403,7 @@ impl App {
                 }
             }
             Action::Hide(i) => lock(m).jobs[i].hidden = true,
-            Action::ClearFinished => {
-                for j in lock(m)
-                    .jobs
-                    .iter_mut()
-                    .filter(|j| matches!(j.state, State::Done | State::Cancelled))
-                {
-                    j.hidden = true;
-                }
-            }
+            Action::ClearOver => clear_over(&mut lock(m).jobs),
             Action::Browser(u) => self.open_browser(u),
             Action::DismissNotice => lock(m).notice = None,
             Action::Open(p) => open_path(&p),
@@ -1239,14 +1415,34 @@ impl App {
             }
             Action::ChangeFolder => {
                 let cur = lock(m).set.dir.clone();
-                if let Some(p) = rfd::FileDialog::new().set_directory(&cur).pick_folder() {
-                    let mut s = lock(m);
-                    s.set.dir = p;
-                    s.set.save();
-                }
+                // Asked for on the main thread, where macOS wants it, and waited for without holding the window.
+                cx.spawn(async move |app, cx| {
+                    let mut ask = rfd::AsyncFileDialog::new();
+                    if cur.is_dir() {
+                        ask = ask.set_directory(cur);
+                    }
+                    if let Some(folder) = ask.pick_folder().await {
+                        let _ = app.update(cx, |app, cx| {
+                            let mut s = lock(&app.sy.0);
+                            s.set.dir = folder.path().to_path_buf();
+                            s.set.save();
+                            cx.notify();
+                        });
+                    }
+                })
+                .detach();
             }
-            Action::AskClearHistory => self.confirm_clear = true,
+            Action::AskClearHistory => {
+                self.confirm_clear = true;
+                self.take_keyboard(window, cx);
+            }
+            Action::KeepHistory => {
+                self.confirm_clear = false;
+                self.take_keyboard(window, cx);
+            }
             Action::ClearHistory => {
+                self.confirm_clear = false;
+                self.take_keyboard(window, cx);
                 let mut s = lock(m);
                 s.history.clear();
                 settings::save_history(&s.history);
@@ -1260,19 +1456,40 @@ impl App {
                     s.deps = None;
                     s.status = "Starting…".into();
                 }
-                let (s1, c1) = (self.sy.clone(), self.ctx.clone());
+                let (s1, c1) = (self.sy.clone(), self.bell.clone());
                 std::thread::spawn(move || setup(s1, c1));
             }
             Action::Settings(n) => {
                 n.save();
                 let mut s = lock(m);
                 let moved = s.set.audio_only != n.audio_only || s.set.quality != n.quality;
+                let look = (s.set.mode, s.set.accent) != (n.mode, n.accent);
                 s.set = n;
                 if moved {
                     apply_defaults(&mut s);
                 }
                 cv.notify_all(); // a higher limit may let queued jobs start
+                drop(s);
+                if look {
+                    self.dress(cx);
+                }
             }
+        }
+    }
+
+    /// Stops the browser, and does not leave yt-dlp and ffmpeg running behind a closed window.
+    fn leaving(&mut self) {
+        if let Some(c) = self.browser.take() {
+            let _ = c.lock().unwrap_or_else(|e| e.into_inner()).kill();
+        }
+        let running: Vec<Arc<Ctl>> = lock(&self.sy.0)
+            .jobs
+            .iter()
+            .filter(|j| matches!(j.state, State::Running(_)))
+            .map(|j| j.ctl.clone())
+            .collect();
+        for c in running {
+            c.cancel();
         }
     }
 }
@@ -1322,24 +1539,6 @@ fn nz(s: &str) -> Option<String> {
     (!s.is_empty()).then(|| s.to_string())
 }
 
-impl Drop for App {
-    fn drop(&mut self) {
-        if let Some(c) = self.browser.take() {
-            let _ = c.lock().unwrap_or_else(|e| e.into_inner()).kill();
-        }
-        // Do not leave yt-dlp and ffmpeg running behind a closed window.
-        let running: Vec<Arc<Ctl>> = lock(&self.sy.0)
-            .jobs
-            .iter()
-            .filter(|j| matches!(j.state, State::Running(_)))
-            .map(|j| j.ctl.clone())
-            .collect();
-        for c in running {
-            c.cancel();
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1347,7 +1546,7 @@ mod tests {
     use serde_json::json;
 
     fn feed(sy: &Sy, v: serde_json::Value) {
-        on_browser_line(sy, &egui::Context::default(), &v);
+        on_browser_line(sy, &Bell::new().0, &v);
     }
     fn page(url: &str, title: &str) -> serde_json::Value {
         json!({"kind": "page", "url": url, "referer": url, "ua": "UA", "title": title})
@@ -1369,7 +1568,7 @@ mod tests {
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        let handle = supervise(child, sy.clone(), egui::Context::default());
+        let handle = supervise(child, sy.clone(), Bell::new().0);
         // Let the process end, then give the supervisor a moment to read its stderr and decide.
         let _ = handle.lock().unwrap().wait();
         for _ in 0..50 {
@@ -1875,5 +2074,213 @@ mod tests {
             (s.jobs[0].state.clone(), s.jobs[0].url.as_str()),
             (State::Fetching, "https://site.test/video")
         );
+    }
+
+    #[test]
+    fn clearing_takes_what_is_over_and_what_failed_and_leaves_the_rest() {
+        let mut s = shared();
+        let states = [
+            (State::Done, true),
+            (State::Cancelled, true),
+            (State::Failed("HTTP Error 403".into()), true),
+            (State::NoInfo("Unsupported URL".into()), true),
+            (State::Fetching, false),
+            (State::Ready, false),
+            (State::Queued, false),
+            (State::Running(40.0), false),
+        ];
+        for (state, _) in &states {
+            let i = s.add_pending(addr("https://site.test/v"));
+            s.jobs[i].state = state.clone();
+        }
+        clear_over(&mut s.jobs);
+        for (j, (state, gone)) in s.jobs.iter().zip(&states) {
+            assert_eq!(j.hidden, *gone, "{state:?}");
+        }
+    }
+
+    // ---- the window, without a screen
+
+    use crate::look::{Accent, Mode};
+    use crate::skin;
+    use gpui_kit::base::Root;
+    use gpui_kit::test::TestWindowExt as _;
+    use gpui_kit::{AnyWindowHandle, App, TestAppContext, WeakEntity, px, size};
+
+    /// The window and the one who uses it. Each gesture is an update of its own, because what follows from it happens
+    /// when the update ends.
+    struct Stage<'a> {
+        cx: &'a mut TestAppContext,
+        window: AnyWindowHandle,
+        app: WeakEntity<Camallo>,
+    }
+
+    impl<'a> Stage<'a> {
+        /// Over an empty list, with nobody at work behind it.
+        fn new(cx: &'a mut TestAppContext) -> Stage<'a> {
+            cx.update(|cx| {
+                gpui_kit::init(cx);
+                skin::apply(Mode::Dark, Accent::default(), 1.0, cx);
+                crate::view::bind_keys(cx);
+            });
+            let mut app = None;
+            let window = cx.open_window(size(px(900.0), px(640.0)), |window, cx| {
+                let sy: Sy = Arc::new((Mutex::new(shared()), Condvar::new()));
+                let (bell, calls) = Bell::new();
+                let view = cx.new(|cx| Camallo::over(sy, bell, calls, window, cx));
+                app = Some(view.downgrade());
+                Root::new(view, window, cx)
+            });
+            let mut stage = Stage {
+                cx,
+                window: window.into(),
+                app: app.expect("the window was built"),
+            };
+            // Focus arrives only in a window that is in front.
+            stage.window(|window, _| window.activate_window());
+            stage.settle();
+            stage
+        }
+
+        fn window<R>(&mut self, act: impl FnOnce(&mut Window, &mut App) -> R) -> R {
+            let out = self
+                .cx
+                .update_window(self.window, |_, window, cx| act(window, cx))
+                .unwrap();
+            self.cx.run_until_parked();
+            out
+        }
+
+        /// Draws until nothing moves any more.
+        fn settle(&mut self) {
+            for _ in 0..3 {
+                self.window(|window, cx| window.render_frame(cx));
+            }
+        }
+
+        fn app<R>(
+            &mut self,
+            act: impl FnOnce(&mut Camallo, &mut Window, &mut Context<Camallo>) -> R,
+        ) -> R {
+            let app = self.app.upgrade().expect("the window is open");
+            let out = self.window(|window, cx| {
+                app.update(cx, |app, cx| {
+                    cx.notify();
+                    act(app, window, cx)
+                })
+            });
+            drop(app);
+            self.settle();
+            out
+        }
+
+        fn shown(&mut self) -> Vec<State> {
+            self.app(|app, _, _| {
+                let s = lock(&app.sy.0);
+                let shown = s.jobs.iter().filter(|j| !j.hidden);
+                shown.map(|j| j.state.clone()).collect()
+            })
+        }
+    }
+
+    #[gpui_kit::test]
+    fn a_link_typed_at_start_and_enter_make_a_card(cx: &mut TestAppContext) {
+        let mut stage = Stage::new(cx);
+        stage.window(|window, cx| window.input("not a link", cx));
+        stage.window(|window, cx| window.press("enter", cx));
+        assert!(stage.app(|app, _, _| app.bad_input) && stage.shown().is_empty());
+        stage.app(|app, window, cx| {
+            app.input
+                .update(cx, |field, cx| field.set_value("", window, cx))
+        });
+        stage.window(|window, cx| window.input("https://site.test/video", cx));
+        stage.window(|window, cx| window.press("enter", cx));
+        assert_eq!(stage.shown(), [State::Fetching]);
+        let left = stage.app(|app, _, cx| app.input.read(cx).value().to_string());
+        assert_eq!(left, "", "the field is ready for the next link");
+        assert!(!stage.app(|app, _, _| app.bad_input));
+    }
+
+    #[gpui_kit::test]
+    fn the_bin_takes_the_failed_cards_too(cx: &mut TestAppContext) {
+        let mut stage = Stage::new(cx);
+        stage.app(|app, _, _| {
+            let mut s = lock(&app.sy.0);
+            for state in [
+                State::Done,
+                State::Failed("HTTP Error 403".into()),
+                State::NoInfo("Unsupported URL".into()),
+                State::Running(40.0),
+            ] {
+                let i = s.add_pending(addr("https://site.test/v"));
+                s.jobs[i].state = state;
+            }
+        });
+        assert_eq!(stage.shown().len(), 4);
+        stage.window(|window, cx| window.click("clear", cx));
+        assert_eq!(stage.shown(), [State::Running(40.0)]);
+    }
+
+    #[gpui_kit::test]
+    fn the_look_is_chosen_in_the_settings(cx: &mut TestAppContext) {
+        let mut stage = Stage::new(cx);
+        stage.app(|app, window, cx| {
+            app.show_settings = true;
+            app.change(|set| set.mode = Mode::Light, window, cx);
+            app.change(|set| set.accent = Accent::Green, window, cx);
+        });
+        assert!(!skin::is_dark());
+        stage.app(|app, window, cx| app.change(|set| set.mode = Mode::Dark, window, cx));
+        assert!(skin::is_dark());
+    }
+
+    #[gpui_kit::test]
+    fn the_history_is_cleared_only_after_a_yes(cx: &mut TestAppContext) {
+        let mut stage = Stage::new(cx);
+        stage.app(|app, window, cx| {
+            lock(&app.sy.0).history.push(HistoryItem {
+                title: "t".into(),
+                url: "https://site.test".into(),
+                path: String::new(),
+                when: 0,
+            });
+            app.act(Action::AskClearHistory, window, cx);
+        });
+        stage.window(|window, cx| window.press("escape", cx));
+        let kept = |app: &mut Camallo| (app.confirm_clear, lock(&app.sy.0).history.len());
+        assert_eq!(stage.app(|app, _, _| kept(app)), (false, 1));
+        stage.app(|app, window, cx| {
+            app.act(Action::AskClearHistory, window, cx);
+            app.act(Action::ClearHistory, window, cx);
+        });
+        assert_eq!(stage.app(|app, _, _| kept(app)), (false, 0));
+    }
+
+    #[gpui_kit::test]
+    fn of_a_long_list_only_the_part_near_the_view_is_drawn(cx: &mut TestAppContext) {
+        let mut stage = Stage::new(cx);
+        stage.app(|app, _, _| {
+            let mut s = lock(&app.sy.0);
+            for _ in 0..200 {
+                let i = s.add_pending(addr("https://site.test/v"));
+                s.jobs[i].state = State::Cancelled;
+            }
+        });
+        // The newest is at the top.
+        let drawn = |stage: &mut Stage, i: usize| {
+            stage.window(|window, _| !window.find_all(("remove", i)).is_empty())
+        };
+        assert!(drawn(&mut stage, 199) && !drawn(&mut stage, 0));
+        stage.app(|app, _, _| {
+            let end = app.scroll.max_offset().y;
+            app.scroll.set_offset(gpui_kit::point(px(0.0), -end));
+        });
+        assert!(!drawn(&mut stage, 199) && drawn(&mut stage, 0));
+        // What is left after clearing is drawn, wherever the list had been scrolled to.
+        stage.app(|app, window, cx| {
+            lock(&app.sy.0).jobs[7].state = State::Ready;
+            app.act(Action::ClearOver, window, cx);
+        });
+        assert!(drawn(&mut stage, 7));
     }
 }

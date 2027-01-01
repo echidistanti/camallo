@@ -10,7 +10,7 @@ A built-in browser finds the videos that a link alone does not give. Written in 
   <a href="https://github.com/echidistanti/camallo/releases"><img src="https://img.shields.io/github/downloads/echidistanti/camallo/total?label=downloads&color=6a5db0" alt="Total downloads"></a>
   <a href="https://github.com/echidistanti/camallo/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/echidistanti/camallo/ci.yml?branch=main&label=CI&color=6a5db0" alt="CI status"></a>
   <img src="https://img.shields.io/badge/Windows%20%7C%20Linux%20%7C%20macOS-6a5db0" alt="Windows, Linux and macOS">
-  <img src="https://img.shields.io/badge/Rust-egui-6a5db0" alt="Built with Rust and egui">
+  <img src="https://img.shields.io/badge/Rust-GPUI-6a5db0" alt="Built with Rust and GPUI">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6a5db0" alt="MIT license"></a>
 </p>
 
@@ -22,12 +22,12 @@ A built-in browser finds the videos that a link alone does not give. Written in 
 
 ### Download
 
-| | Camallo 0.9.1 |
+| | Camallo 0.10.0 |
 | --- | --- |
-| **Windows, installer (recommended)** | [camallo-0.9.1-windows-x64-setup.exe](https://github.com/echidistanti/camallo/releases/download/v0.9.1/camallo-0.9.1-windows-x64-setup.exe) |
-| **Windows, portable** | [camallo-0.9.1-windows-x64.7z](https://github.com/echidistanti/camallo/releases/download/v0.9.1/camallo-0.9.1-windows-x64.7z) |
-| **Linux, AppImage** | [camallo-0.9.1-linux-x86_64.AppImage](https://github.com/echidistanti/camallo/releases/download/v0.9.1/camallo-0.9.1-linux-x86_64.AppImage) |
-| **macOS, Apple Silicon (testing)** | [camallo-0.9.1-macos-arm64.zip](https://github.com/echidistanti/camallo/releases/download/v0.9.1/camallo-0.9.1-macos-arm64.zip) |
+| **Windows, installer (recommended)** | [camallo-0.10.0-windows-x64-setup.exe](https://github.com/echidistanti/camallo/releases/download/v0.10.0/camallo-0.10.0-windows-x64-setup.exe) |
+| **Windows, portable** | [camallo-0.10.0-windows-x64.7z](https://github.com/echidistanti/camallo/releases/download/v0.10.0/camallo-0.10.0-windows-x64.7z) |
+| **Linux, AppImage** | [camallo-0.10.0-linux-x86_64.AppImage](https://github.com/echidistanti/camallo/releases/download/v0.10.0/camallo-0.10.0-linux-x86_64.AppImage) |
+| **macOS, Apple Silicon (testing)** | [camallo-0.10.0-macos-arm64.zip](https://github.com/echidistanti/camallo/releases/download/v0.10.0/camallo-0.10.0-macos-arm64.zip) |
 
 [All releases](https://github.com/echidistanti/camallo/releases) · [What each file does](#install) · [Settings](#settings) · [How it works](#how-it-works)
 
@@ -61,10 +61,10 @@ Many sites hide their video behind a player. Open the page in the built-in brows
 - **Playlists stay together.** A playlist becomes a group of cards, one per video, up to 200. Lists inside lists, such as the tabs of a channel, are opened as well.
 - **A browser that finds the video for you.** When yt-dlp cannot read a page, the card offers the built-in browser. Open the page, play the video, and a violet **Video detected** panel appears with a Download button. Detection works on what the network carries, so it does not depend on the page's markup.
 - **Formats.** MP4, MKV or WebM for video, MP3 for audio only. Quality cap of Highest, 1080p, 720p or 480p, chosen per video or for all of them at once.
-- **A real queue.** One to four downloads in parallel, progress per card, a round × to cancel one, Retry, Open and Show in folder, plus a history of finished downloads (clearing it asks first).
+- **A real queue.** One to four downloads in parallel, progress per card, a round × to cancel one, Retry, Open and Show in folder. The bin clears in one go what is finished, cancelled or failed. There is also a history of finished downloads (clearing it asks first).
 - **Safe file names.** Files never overwrite each other: a clash becomes `name (1)`, `name (2)` and so on. Titles are cleaned so that Windows and Linux accept them as file names.
 - **Self-maintaining.** On first run Camallo downloads yt-dlp and ffmpeg and checks their SHA-256 checksums. Later runs look for a newer yt-dlp before the first video is read (waiting at most eight seconds on a slow connection), and the window says which version it is and whether it was updated. If they cannot be downloaded, a card at the top of the list says why and offers **Try again**; links added meanwhile go ahead once the tools are ready.
-- **A custom window.** Dark theme with a single dusty violet accent and a black title bar drawn by the app.
+- **Light or dark, in your colour.** The window follows the system, or stays light or dark if you say so, with seven accent colours to choose from; the dusty violet of the icon is the default. The title bar is drawn by the app.
 
 ## Install
 
@@ -106,7 +106,7 @@ Download `camallo-<version>-macos-arm64.zip` from the [latest release](https://g
 A file downloaded with `curl` is not marked as coming from the internet, so macOS opens the app without the *Open Anyway* step. Paste this in the Terminal:
 
 ```sh
-v=0.9.1
+v=0.10.0
 curl -fLO "https://github.com/echidistanti/camallo/releases/download/v$v/camallo-$v-macos-arm64.zip"
 ditto -x -k "camallo-$v-macos-arm64.zip" /Applications
 ```
@@ -143,6 +143,7 @@ Open them with the gear icon. They are saved between runs.
 | Download folder | any folder | `Videos\Camallo` (`~/Videos/Camallo` on Linux) |
 | Sub-folder | optional single folder name inside the download folder, for example one per site or project | empty |
 | Start at once | download each video as soon as yt-dlp has read it, without waiting for Download | off |
+| Appearance | System, Light, Dark; and the accent: teal, blue, violet, magenta, red, green, graphite | System, violet |
 
 The settings panel also shows, as plain text, the version of yt-dlp in use and how the last look for an update ended; the same line sits at the bottom of the window when nothing is downloading.
 
@@ -152,7 +153,7 @@ MP4 prefers H.264 video with AAC audio, so the files play almost everywhere. MKV
 
 ```
                      +---------------------------+
-   link  ----------> |  main window (egui)       |
+   link  ----------> |  main window (GPUI)       |
                      |  cards, queue, settings   |
                      +--+-----------+----------+-+
                         |           |          ^
@@ -170,7 +171,7 @@ MP4 prefers H.264 video with AAC audio, so the files play almost everywhere. MKV
 <details>
 <summary><b>The parts, one by one</b></summary>
 
-- **Main window** (`src/app.rs`, `src/view.rs`, `src/ui.rs`): an [egui](https://github.com/emilk/egui) application. Widgets and icons are drawn by hand, so the look does not depend on which glyphs a font has. State is shared with worker threads that read addresses, fetch thumbnails and run downloads.
+- **Main window** (`src/app.rs`, `src/view.rs`, `src/ui.rs`): a [GPUI](https://gpui-kit.com) application, drawn by the graphics card. State is shared with worker threads that read addresses, fetch thumbnails and run downloads.
 - **Reading an address** (`src/fetch.rs`, `src/probe.rs`): `yt-dlp -J` for a single video, `--flat-playlist` for a list, then one call per entry for its formats. The result is turned into the height and size options shown on a card.
 - **Downloading** (`src/job.rs`): builds the yt-dlp command line. The format selector takes the best picture not taller than the chosen height with the best sound, and falls back to the best available if nothing fits. A job can carry alternative addresses and tries them in order. Stopping a download ends the whole process tree, because yt-dlp starts the real interpreter and ffmpeg: `taskkill /T` on Windows, a process group of its own on Linux.
 - **Built-in browser** (`src/browser.rs`, `src/webkit.rs`, `src/bin/camallo-browser.rs`): a process of its own that prints what it finds as JSON lines on stdout, which the main window reads. This keeps a crashing page away from the queue. On Windows it is the same executable, started with `--browser <url>`, running a WebView2 window; on macOS too, running a WKWebView window, whose network responses arrive through WebKit's private resource-load delegate. On Linux it is `camallo-browser`, next to the main program, running a WebKitGTK window: the main program does not link WebKitGTK, so it starts on a system that lacks it and says what to install when the browser is asked for.
@@ -188,7 +189,11 @@ src/
   bin/camallo-browser.rs  the browser program on Linux, which shares the detector with the main program
   app.rs         application state, worker threads, actions
   view.rs        screens: list, cards, settings, bottom bar
-  ui.rs          hand-drawn widgets, icons, theme, fonts
+  ui.rs          the controls of the window
+  skin.rs        colours, text sizes and controls shared with Pressa, Stiva and RenameBot
+  look.rs        light or dark, and the accent colours
+  brand.rs       the mark in the title bar
+  icons.rs       the icons of the buttons (Lucide)
   fetch.rs       reading an address: one video or a list
   probe.rs       reading what a video offers (formats, sizes)
   job.rs         download jobs and the yt-dlp command line
@@ -214,7 +219,7 @@ build.rs         embeds the icon in the Windows executable
 
 ## Building from source
 
-You need a recent stable Rust (the project uses edition 2024, so Rust 1.85 or newer). On Linux the browser program also needs the development files of GTK 3 and WebKitGTK and `pkg-config`: `libwebkit2gtk-4.1-dev libgtk-3-dev` on Debian and Ubuntu, `webkit2gtk4.1-devel gtk3-devel` on Fedora.
+You need a recent stable Rust (the project uses edition 2024, so Rust 1.85 or newer). On Linux it also needs `pkg-config` and some development files: for the main window `libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libfontconfig-dev`, for the browser program `libwebkit2gtk-4.1-dev libgtk-3-dev` (names of Debian and Ubuntu).
 
 ```sh
 cargo test                                   # unit tests
@@ -243,7 +248,7 @@ cargo test -- --ignored real
 
 ```sh
 cargo build --release                        # target/release/camallo and target/release/camallo-browser
-packaging/linux/build-appimage.sh 0.9.1      # dist/camallo-0.9.1-linux-x86_64.AppImage
+packaging/linux/build-appimage.sh 0.10.0      # dist/camallo-0.10.0-linux-x86_64.AppImage
 xvfb-run -a packaging/linux/check-browser.sh target/release/camallo-browser
 ```
 
@@ -261,7 +266,7 @@ Each line of the file is one JSON message such as the injected script would send
 
 ```sh
 cargo build --release                          # target/release/camallo (the browser is the same program)
-packaging/macos/build-app.sh 0.9.1             # dist/camallo-0.9.1-macos-arm64.zip, with Camallo.app inside
+packaging/macos/build-app.sh 0.10.0             # dist/camallo-0.10.0-macos-arm64.zip, with Camallo.app inside
 ```
 
 ### Releases
@@ -271,7 +276,7 @@ Publishing a release on GitHub is all it takes. The workflow in [`.github/workfl
 To build the installer by hand, put `camallo.exe` in a folder, then run:
 
 ```
-ISCC /DMyAppVersion=0.9.1 /DSourceDir=C:\path\to\folder installer\camallo.iss
+ISCC /DMyAppVersion=0.10.0 /DSourceDir=C:\path\to\folder installer\camallo.iss
 ```
 
 The result lands in `installer\output\`. To rebuild the files of an existing release, run the *Release* workflow (everything) or the *Installer* workflow (only the setup) from the Actions tab and give it the tag.
@@ -304,7 +309,7 @@ Camallo is an independent project, written from scratch, and is not affiliated w
 | --- | --- | --- |
 | [yt-dlp](https://github.com/yt-dlp/yt-dlp) | reads addresses and downloads | Unlicense, downloaded at first run |
 | [FFmpeg](https://ffmpeg.org/), builds by [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) (Windows), [FFmpeg-Builds](https://github.com/FFmpeg-Builds/FFmpeg-Builds) (Linux) and [Martin Riedl](https://ffmpeg.martin-riedl.de) (macOS) | merges, remuxes and converts | GPL or LGPL depending on the build; downloaded at first run, not redistributed here |
-| [egui / eframe](https://github.com/emilk/egui) | interface | MIT or Apache-2.0 |
+| [GPUI Kit](https://github.com/longbridge/gpui-kit) with [GPUI](https://www.gpui.rs) | interface | Apache-2.0 |
 | [wry](https://github.com/tauri-apps/wry) and [tao](https://github.com/tauri-apps/tao) | built-in browser window | wry: Apache-2.0 or MIT; tao: Apache-2.0 |
 | [WebKitGTK](https://webkitgtk.org/) | the browser engine on Linux, taken from the system | LGPL and BSD; not shipped |
 | [objc2](https://github.com/madsmtm/objc2) | talks to WebKit on macOS, for the browser's network listener | MIT |
