@@ -21,7 +21,7 @@ cat > "$XDG_CONFIG_HOME/fontconfig/fonts.conf" <<'XML'
 XML
 fc-match sans-serif
 
-# La finestra si apre al centro: con 30 punti in più per lato la sua cornice comincia a 30,30.
+# La finestra si apre al centro: con 30 punti in più per lato la sua cornice comincia a 32,30.
 Xvfb :99 -screen 0 960x700x24 -nolisten tcp -noreset &
 export DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1
 sleep 2
@@ -37,7 +37,7 @@ d.sync()
 PY
 
 # Prima di ogni scatto il puntatore va sulla barra del titolo, dove non evidenzia niente.
-shot() { xdotool mousemove 480 45; sleep "${2:-1.5}"; import -window root -crop 900x640+30+30 +repage "$out/$1.png"; }
+shot() { xdotool mousemove 480 45; sleep "${2:-1.5}"; import -window root -crop 900x640+32+30 +repage "$out/$1.png"; }
 # $1: il modo dimostrativo. $2 e $3: aspetto e colore, scritti nelle impostazioni a finestra chiusa.
 open_app() {
     pkill -x camallo && sleep 1 || true

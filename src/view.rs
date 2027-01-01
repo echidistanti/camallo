@@ -128,8 +128,11 @@ fn status_line(snap: &Snapshot) -> String {
     if reading > 0 {
         parts.push(format!("{reading} being read"));
     }
-    if running + waiting > 0 {
-        parts.push(format!("{running} downloading, {waiting} waiting"));
+    if running > 0 {
+        parts.push(format!("{running} downloading"));
+    }
+    if waiting > 0 {
+        parts.push(format!("{waiting} waiting"));
     }
     if parts.is_empty() {
         snap.ytdlp.clone()
@@ -736,7 +739,7 @@ impl Camallo {
             ("format", i),
             "Type and quality",
             choice_label(&j.opts, info),
-            212.0,
+            238.0,
             lines,
             cx,
             move |n, window, cx| {
@@ -912,6 +915,8 @@ impl Camallo {
                 div()
                     .id("list")
                     .size_full()
+                    // Room for the scroll bar, beside the cards and not over their buttons.
+                    .pr(u(16.0))
                     .flex()
                     .flex_col()
                     .gap(u(10.0))
@@ -1006,7 +1011,7 @@ impl Camallo {
                     sets(cx, |set, n| set.audio_only = n == 1),
                 )
                 .flex_shrink_0()
-                .w(u(196.0)),
+                .w(u(192.0)),
             )
             .child(pick(
                 "container",
@@ -1024,7 +1029,7 @@ impl Camallo {
                 "quality",
                 "Quality",
                 set.quality.label(),
-                94.0,
+                106.0,
                 qualities
                     .iter()
                     .map(|q| (q.label().into(), *q == set.quality))
@@ -1133,7 +1138,15 @@ impl Render for Camallo {
             .capture_any_mouse_down(cx.listener(|app, _, window, cx| app.take_keyboard(window, cx)))
             .child(title)
             .child(address)
-            .child(div().flex_1().min_h_0().w_full().p(u(16.0)).child(list))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .py(u(16.0))
+                    .pl(u(16.0))
+                    .child(list),
+            )
             .child(self.toolbar(&snap, cx))
             .children(self.clear_question(cx))
     }

@@ -72,5 +72,11 @@ echo "the browser reported:"; cut -c1-160 "$work/lines.txt"
 fail() { echo "FAILED: $1"; echo "--- what the browser said on stderr:"; head -60 "$work/err.txt"; echo "--- and on stdout:"; head -20 "$work/out.txt"; exit 1; }
 grep -q '"kind":"page"' "$work/lines.txt" || fail "the page was not reported"
 grep -q '"title":"Camallo test page"' "$work/lines.txt" || fail "the title was not reported"
-grep -q "\"kind\":\"media\".*\"size\":$size,.*sample.webm" "$work/lines.txt" || fail "the video was not reported with its size ($size)"
+# Read as JSON: the order of the fields is not fixed.
+python3 - "$work/lines.txt" "$size" <<'PY' || fail "the video was not reported with its size ($size)"
+import json, sys
+lines = [json.loads(line) for line in open(sys.argv[1])]
+ok = [v for v in lines if v["kind"] == "media" and v["url"].endswith("/sample.webm") and v.get("size") == int(sys.argv[2])]
+sys.exit(not ok)
+PY
 echo "OK"
