@@ -22,12 +22,12 @@ A built-in browser finds the videos that a link alone does not give. Written in 
 
 ### Download
 
-| | Camallo 0.9.1 |
+| | Camallo 0.10.0 |
 | --- | --- |
-| **Windows, installer (recommended)** | [camallo-0.9.1-windows-x64-setup.exe](https://github.com/echidistanti/camallo/releases/download/v0.9.1/camallo-0.9.1-windows-x64-setup.exe) |
-| **Windows, portable** | [camallo-0.9.1-windows-x64.7z](https://github.com/echidistanti/camallo/releases/download/v0.9.1/camallo-0.9.1-windows-x64.7z) |
-| **Linux, AppImage** | [camallo-0.9.1-linux-x86_64.AppImage](https://github.com/echidistanti/camallo/releases/download/v0.9.1/camallo-0.9.1-linux-x86_64.AppImage) |
-| **macOS, Apple Silicon (testing)** | [camallo-0.9.1-macos-arm64.zip](https://github.com/echidistanti/camallo/releases/download/v0.9.1/camallo-0.9.1-macos-arm64.zip) |
+| **Windows, installer (recommended)** | [camallo-0.10.0-windows-x64-setup.exe](https://github.com/echidistanti/camallo/releases/download/v0.10.0/camallo-0.10.0-windows-x64-setup.exe) |
+| **Windows, portable** | [camallo-0.10.0-windows-x64.7z](https://github.com/echidistanti/camallo/releases/download/v0.10.0/camallo-0.10.0-windows-x64.7z) |
+| **Linux, AppImage** | [camallo-0.10.0-linux-x86_64.AppImage](https://github.com/echidistanti/camallo/releases/download/v0.10.0/camallo-0.10.0-linux-x86_64.AppImage) |
+| **macOS, Apple Silicon (testing)** | [camallo-0.10.0-macos-arm64.zip](https://github.com/echidistanti/camallo/releases/download/v0.10.0/camallo-0.10.0-macos-arm64.zip) |
 
 [All releases](https://github.com/echidistanti/camallo/releases) · [What each file does](#install) · [Settings](#settings) · [How it works](#how-it-works)
 
@@ -106,7 +106,7 @@ Download `camallo-<version>-macos-arm64.zip` from the [latest release](https://g
 A file downloaded with `curl` is not marked as coming from the internet, so macOS opens the app without the *Open Anyway* step. Paste this in the Terminal:
 
 ```sh
-v=0.9.1
+v=0.10.0
 curl -fLO "https://github.com/echidistanti/camallo/releases/download/v$v/camallo-$v-macos-arm64.zip"
 ditto -x -k "camallo-$v-macos-arm64.zip" /Applications
 ```
@@ -248,7 +248,7 @@ cargo test -- --ignored real
 
 ```sh
 cargo build --release                        # target/release/camallo and target/release/camallo-browser
-packaging/linux/build-appimage.sh 0.9.1      # dist/camallo-0.9.1-linux-x86_64.AppImage
+packaging/linux/build-appimage.sh 0.10.0      # dist/camallo-0.10.0-linux-x86_64.AppImage
 xvfb-run -a packaging/linux/check-browser.sh target/release/camallo-browser
 ```
 
@@ -266,7 +266,7 @@ Each line of the file is one JSON message such as the injected script would send
 
 ```sh
 cargo build --release                          # target/release/camallo (the browser is the same program)
-packaging/macos/build-app.sh 0.9.1             # dist/camallo-0.9.1-macos-arm64.zip, with Camallo.app inside
+packaging/macos/build-app.sh 0.10.0             # dist/camallo-0.10.0-macos-arm64.zip, with Camallo.app inside
 ```
 
 ### Releases
@@ -276,7 +276,7 @@ Publishing a release on GitHub is all it takes. The workflow in [`.github/workfl
 To build the installer by hand, put `camallo.exe` in a folder, then run:
 
 ```
-ISCC /DMyAppVersion=0.9.1 /DSourceDir=C:\path\to\folder installer\camallo.iss
+ISCC /DMyAppVersion=0.10.0 /DSourceDir=C:\path\to\folder installer\camallo.iss
 ```
 
 The result lands in `installer\output\`. To rebuild the files of an existing release, run the *Release* workflow (everything) or the *Installer* workflow (only the setup) from the Actions tab and give it the tag.
